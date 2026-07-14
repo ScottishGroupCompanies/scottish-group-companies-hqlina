@@ -1,0 +1,16 @@
+# Build artifacts
+node_modules/
+dist/
+__pycache__/
+*.pyc
+
+# Virtualenv (not committed)
+venv/
+
+# OS junk
+.DS_Store
+*.swp
+
+# Env files
+.env
+.env.*

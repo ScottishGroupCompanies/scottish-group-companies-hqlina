@@ -1,0 +1,771 @@
+"""
+Scottish Group Companies HQ — Read-Only Backend Adapter v2
+Binds exclusively to 127.0.0.1. Never writes to kanban.db.
+"""
+import json, os, sqlite3, time, urllib.request, urllib.error
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+
+HOME        = Path.home()
+KANBAN_DB   = HOME / ".hermes" / "kanban.db"
+OFFICE_META = HOME / ".hermes" / "sgc-workspace" / "_office" / "office-metadata.json"
+CRON_JOBS   = HOME / ".hermes" / "cron" / "jobs.json"
+SGC_WS      = HOME / ".hermes" / "sgc-workspace"
+
+SGC_PROFILES = {
+    "sgc-director","ssg-brand-lead","ssg-church-restoration","ssg-classes",
+    "swt-brand-lead","shi-brand-lead","picture-framing-brand-lead",
+    "web-builder","content-seo","qa-controller",
+}
+DISPLAY_NAMES = {
+    "sgc-director":              "Scottish Group Director",
+    "ssg-brand-lead":            "Scottish Stained Glass",
+    "ssg-church-restoration":    "Church Restoration",
+    "ssg-classes":               "SSG Classes",
+    "swt-brand-lead":            "Scottish Window Film",
+    "shi-brand-lead":            "Scottish Home Improvements",
+    "picture-framing-brand-lead":"Picture Framing Workshop",
+    "web-builder":               "Web Builder",
+    "content-seo":               "SEO & Content",
+    "qa-controller":             "Quality Control",
+}
+# Internal sub-agents — PFW social media automation team
+# Not in kanban DB; tracked separately via API + status files
+PFW_SOCIAL_AGENTS = {
+    "pfwks-seo-creator": {
+        "display_name": "PFW SEO Content Creator",
+        "role": "SEO Blog Writer",
+        "brand": "Picture Framing Workshop",
+        "division": None,
+        "color": "#9333ea",
+        "avatar_slug": "seo",
+        "description": "Writes SEO-optimized blog posts for pictureframingworkshop.com using the picture-framing-daily-blog skill",
+        "managed_by": "cron f68f645d1c88",
+    },
+    "pfwks-hero-generator": {
+        "display_name": "PFW Hero Image Generator",
+        "role": "Visual Content Creator",
+        "brand": "Picture Framing Workshop",
+        "division": None,
+        "color": "#ec4899",
+        "avatar_slug": "image",
+        "description": "Generates 16:9 hero images for blog posts and 1:1 images for social media using Higgsfield nano_banana_2",
+        "managed_by": "cron f68f645d1c88",
+    },
+    "pfwks-fb-poster": {
+        "display_name": "PFW Facebook Poster",
+        "role": "Social Publisher (Facebook)",
+        "brand": "Picture Framing Workshop",
+        "division": None,
+        "color": "#1877f2",
+        "avatar_slug": "facebook",
+        "description": "Posts daily content to Picture Framing Workshop Facebook Page via Meta Graph API",
+        "managed_by": "cron 3884b327dbcc",
+    },
+    "pfwks-ig-poster": {
+        "display_name": "PFW Instagram Poster",
+        "role": "Social Publisher (Instagram)",
+        "brand": "Picture Framing Workshop",
+        "division": None,
+        "color": "#e1306c",
+        "avatar_slug": "instagram",
+        "description": "Posts daily content to @pictureframingworkshop on Instagram via Meta Graph API",
+        "managed_by": "cron 3884b327dbcc",
+    },
+    "pfwks-pin-poster": {
+        "display_name": "PFW Pinterest Poster",
+        "role": "Social Publisher (Pinterest)",
+        "brand": "Picture Framing Workshop",
+        "division": None,
+        "color": "#e60023",
+        "avatar_slug": "pinterest",
+        "description": "Pins daily content to Pinterest boards via Pinterest API v5 (awaiting trial approval)",
+        "managed_by": "cron 3884b327dbcc",
+    },
+    "pfwks-video-producer": {
+        "display_name": "PFW Video Producer",
+        "role": "Short-Form Video Creator",
+        "brand": "Picture Framing Workshop",
+        "division": None,
+        "color": "#8b5cf6",
+        "avatar_slug": "video",
+        "description": "Produces 2x/week vertical 9:16 videos (Tue+Fri) for Facebook Reels, IG Reels, TikTok. Uses Veo 3.1 for real animated clips + Sonilo music + Mirelo voice + ffmpeg assembly. Auto-rotates format, topic, and music mood to avoid repeats.",
+        "managed_by": "cron 2fbb55434439",
+    },
+}
+STATUS_MAP = {
+    "todo":"INBOX","running":"WORKING","blocked":"BLOCKED",
+    "completed":"COMPLETED","archived":"ARCHIVED","failed":"FAILED","cancelled":"FAILED",
+}
+
+app = FastAPI(title="SGC HQ API", version="2.0.0", docs_url="/api/docs")
+app.add_middleware(CORSMiddleware,
+    allow_origins=["http://localhost:5173","http://127.0.0.1:5173",
+                   "http://localhost:5174","http://127.0.0.1:5174"],
+    allow_methods=["GET"], allow_headers=["*"])
+
+# ── DB helpers ─────────────────────────────────────────────────────────────
+
+def get_db() -> Optional[sqlite3.Connection]:
+    if not KANBAN_DB.exists(): return None
+    try:
+        conn = sqlite3.connect(f"file:{KANBAN_DB}?mode=ro", uri=True,
+                               timeout=3, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        return conn
+    except sqlite3.OperationalError:
+        return None
+
+def load_meta() -> dict:
+    try: return json.loads(OFFICE_META.read_text()) if OFFICE_META.exists() else {}
+    except Exception: return {}
+
+def ts_iso(ts: Optional[int]) -> Optional[str]:
+    if ts is None: return None
+    try: return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+    except Exception: return None
+
+def sanitize(body: Optional[str]) -> Optional[str]:
+    if not body: return None
+    lines = [l for l in body.splitlines()
+             if not any(k in l.upper() for k in ["TOKEN","SECRET","PASSWORD","API_KEY","PRIVATE_KEY"])]
+    return "\n".join(lines)[:400] or None
+
+def _event_summary(kind: str, payload: Optional[str]) -> Optional[str]:
+    try: p = json.loads(payload) if payload else {}
+    except Exception: p = {}
+    if kind == "blocked":
+        r = p.get("reason","")
+        return ("Blocked: " + r[:150] + "…") if len(r)>150 else ("Blocked: " + r)
+    if kind == "heartbeat": return p.get("note","")[:120] or None
+    if kind == "created":   return f"Created → {p.get('assignee','?')} / {p.get('status','?')}"
+    if kind == "commented": return f"Comment from {p.get('author','?')} ({p.get('len',0)} chars)"
+    return None
+
+def _activity_msg(kind, payload, agent_name, title):
+    short = (title[:55] + "…") if len(title)>55 else title
+    try: p = json.loads(payload) if payload else {}
+    except Exception: p = {}
+    if kind == "created":   return f"{agent_name} received task: {short}"
+    if kind == "heartbeat":
+        n = p.get("note","")
+        return f"{agent_name}: {n[:110]}" if n else f"{agent_name} working on: {short}"
+    if kind == "blocked":   return f"{agent_name} task blocked — {short}"
+    if kind == "commented": return f"{p.get('author',agent_name)} commented on: {short}"
+    if kind == "completed": return f"{agent_name} completed: {short}"
+    if kind == "failed":    return f"{agent_name} task failed: {short}"
+    return None
+
+# ── Stale-approval detection ───────────────────────────────────────────────
+# A block is SUPERSEDED if non-heartbeat events exist AFTER the block timestamp.
+# This catches "Karel approved in chat → director dispatched children" patterns.
+
+def _is_superseded(db: sqlite3.Connection, task_id: str, blocked_at: int) -> bool:
+    try:
+        count = db.execute(
+            "SELECT COUNT(*) FROM task_events WHERE task_id=? AND created_at>? AND kind NOT IN ('heartbeat')",
+            (task_id, blocked_at),
+        ).fetchone()[0]
+        return count > 0
+    except Exception:
+        return False
+
+# ── Routes ─────────────────────────────────────────────────────────────────
+
+@app.get("/api/health")
+def health():
+    return {"status":"ok","db":"ok" if get_db() else "unavailable","readonly":True}
+
+@app.get("/api/office")
+def get_office():
+    meta = load_meta()
+    return {"status":"ok","office_name":"Scottish Group Companies HQ",
+            "version": meta.get("version","2.0.0"),
+            "server_time": datetime.now(tz=timezone.utc).isoformat()}
+
+@app.get("/api/agents")
+def get_agents():
+    meta   = load_meta()
+    pm     = {p["profile_id"]: p for p in meta.get("profiles",[])}
+    db     = get_db()
+    live   = {}
+    if db:
+        try:
+            rows = db.execute(
+                f"SELECT assignee,status,id,title,started_at,last_heartbeat_at,last_failure_error "
+                f"FROM tasks WHERE assignee IN ({','.join('?'*len(SGC_PROFILES))}) "
+                f"AND status IN ('running','blocked') ORDER BY last_heartbeat_at DESC NULLS LAST",
+                list(SGC_PROFILES)).fetchall()
+            for r in rows:
+                if r["assignee"] not in live: live[r["assignee"]] = dict(r)
+        except Exception: pass
+        finally: db.close()
+
+    agents = []
+    db = get_db()
+    completed_counts = {}
+    if db:
+        try:
+            for r in db.execute(
+                f"SELECT assignee, COUNT(*) AS c FROM tasks "
+                f"WHERE assignee IN ({','.join('?'*len(SGC_PROFILES))}) "
+                f"AND status='completed' GROUP BY assignee",
+                list(SGC_PROFILES)).fetchall():
+                completed_counts[r["assignee"]] = r["c"]
+        except Exception: pass
+        finally: db.close()
+    for pid in SGC_PROFILES:
+        mp = pm.get(pid,{})
+        lv = live.get(pid)
+        if lv:
+            st  = STATUS_MAP.get(lv["status"],"WORKING")
+            tid = lv["id"]; ttitle = lv["title"]
+            lat = ts_iso(lv.get("last_heartbeat_at") or lv.get("started_at"))
+            err = lv.get("last_failure_error")
+        else:
+            st  = mp.get("current_status","IDLE").upper()
+            tid = mp.get("current_task_id"); ttitle = None
+            lat = mp.get("last_activity"); err = mp.get("error_state")
+        # Prefer live count, fall back to metadata
+        completed = completed_counts.get(pid, mp.get("completed_tasks",0))
+        agents.append({
+            "profile_id":pid,"display_name":DISPLAY_NAMES.get(pid,pid),
+            "role":mp.get("role","Specialist"),"brand":mp.get("brand","Scottish Group Companies"),
+            "division":mp.get("division"),"color":mp.get("color","#666666"),
+            "avatar_slug":mp.get("avatar_slug",pid),"current_status":st,
+            "current_task_id":tid,"current_task_title":ttitle,"last_activity":lat,
+            "waiting_for_approval":mp.get("waiting_for_approval",False),
+            "completed_tasks":completed,"error_state":err,
+        })
+
+    # Add PFW social media sub-agents (internal, not in kanban DB)
+    # Determine their status from queue dir + last run
+    queue_dir = SGC_WS / "picture-framing-workshop" / "social-queue"
+    log_file = queue_dir / "log.md"
+    pfwk_agents = []
+    for pid, info in PFW_SOCIAL_AGENTS.items():
+        # Read latest log entry for this platform
+        last_post = None
+        if log_file.exists():
+            for line in log_file.read_text().splitlines()[-20:]:
+                if pid.split("-")[-1].upper() in line.upper() or info["role"].split("(")[-1].rstrip(")").upper() in line.upper():
+                    last_post = line
+                    break
+        # Default status: IDLE unless queue has today's post
+        from datetime import date as _date
+        today_queue = queue_dir / f"{_date.today().isoformat()}.md"
+        status = "IDLE"
+        if today_queue.exists() and last_post:
+            status = "WORKING" if not last_post.startswith("| ") else "COMPLETED"
+        pfwk_agents.append({
+            "profile_id": pid,
+            "display_name": info["display_name"],
+            "role": info["role"],
+            "brand": info["brand"],
+            "division": info.get("division"),
+            "color": info["color"],
+            "avatar_slug": info["avatar_slug"],
+            "current_status": status,
+            "current_task_id": None,
+            "current_task_title": info["description"],
+            "last_activity": last_post[:100] if last_post else None,
+            "waiting_for_approval": False,
+            "completed_tasks": 0,
+            "error_state": None,
+            "managed_by": info["managed_by"],
+        })
+    agents.extend(pfwk_agents)
+
+    return {"agents":agents,"total":len(agents)}
+
+@app.get("/api/agents/{profile_id}")
+def get_agent(profile_id: str):
+    if profile_id not in SGC_PROFILES:
+        raise HTTPException(404,"Not in SGC team")
+    meta = load_meta()
+    mp   = {p["profile_id"]:p for p in meta.get("profiles",[])}.get(profile_id,{})
+    db   = get_db()
+    tasks_today = 0; recent = []; active = None
+    if db:
+        try:
+            today0 = int(datetime.now().replace(hour=0,minute=0,second=0,microsecond=0).timestamp())
+            tasks_today = db.execute(
+                "SELECT COUNT(*) FROM tasks WHERE assignee=? AND status='completed' AND completed_at>=?",
+                (profile_id,today0)).fetchone()[0]
+            rows = db.execute(
+                "SELECT id,title,status,priority,created_at,started_at,completed_at,"
+                "last_failure_error,branch_name FROM tasks WHERE assignee=? ORDER BY created_at DESC LIMIT 10",
+                (profile_id,)).fetchall()
+            for r in rows:
+                ms = STATUS_MAP.get(r["status"],r["status"].upper())
+                t = {"task_id":r["id"],"title":r["title"],"status":ms,"raw_status":r["status"],
+                     "priority":r["priority"],"created_at":ts_iso(r["created_at"]),
+                     "started_at":ts_iso(r["started_at"]),"completed_at":ts_iso(r["completed_at"]),
+                     "error":r["last_failure_error"],"branch_name":r["branch_name"]}
+                recent.append(t)
+                if r["status"] in ("running","blocked") and active is None: active = t
+        except Exception: pass
+        finally: db.close()
+    return {"profile_id":profile_id,"display_name":DISPLAY_NAMES.get(profile_id,profile_id),
+            "role":mp.get("role","Specialist"),"brand":mp.get("brand","Scottish Group Companies"),
+            "division":mp.get("division"),"color":mp.get("color","#666666"),
+            "current_status":mp.get("current_status","IDLE").upper(),
+            "active_task":active,"completed_tasks_today":tasks_today,
+            "recent_tasks":recent,"waiting_for_approval":mp.get("waiting_for_approval",False),
+            "error_state":mp.get("error_state")}
+
+@app.get("/api/tasks")
+def get_tasks(status: Optional[str]=None, limit: int=50):
+    db = get_db()
+    if not db: return {"tasks":[],"total":0,"db_available":False}
+    try:
+        rows = db.execute(
+            f"SELECT id,title,assignee,status,priority,created_at,started_at,completed_at,"
+            f"last_failure_error,branch_name,consecutive_failures,block_kind "
+            f"FROM tasks WHERE assignee IN ({','.join('?'*len(SGC_PROFILES))}) "
+            f"AND title NOT LIKE 'DUMMY%' ORDER BY created_at DESC LIMIT ?",
+            [*SGC_PROFILES, limit]).fetchall()
+        tasks = []
+        for r in rows:
+            ms = STATUS_MAP.get(r["status"],r["status"].upper())
+            if status and ms != status.upper(): continue
+            tasks.append({"task_id":r["id"],"title":r["title"],"assignee":r["assignee"],
+                "assignee_name":DISPLAY_NAMES.get(r["assignee"],r["assignee"]),
+                "status":ms,"raw_status":r["status"],"priority":r["priority"],
+                "created_at":ts_iso(r["created_at"]),"started_at":ts_iso(r["started_at"]),
+                "completed_at":ts_iso(r["completed_at"]),"error":r["last_failure_error"],
+                "branch_name":r["branch_name"],"consecutive_failures":r["consecutive_failures"],
+                "block_kind":r["block_kind"]})
+        return {"tasks":tasks,"total":len(tasks),"db_available":True}
+    except Exception as e:
+        return {"tasks":[],"total":0,"db_available":False,"error":str(e)}
+    finally: db.close()
+
+@app.get("/api/tasks/{task_id}")
+def get_task(task_id: str):
+    db = get_db()
+    if not db: raise HTTPException(503,"Database unavailable")
+    try:
+        row = db.execute(
+            f"SELECT * FROM tasks WHERE id=? AND assignee IN ({','.join('?'*len(SGC_PROFILES))})",
+            [task_id,*SGC_PROFILES]).fetchone()
+        if not row: raise HTTPException(404,"Task not found or outside SGC scope")
+        events = db.execute(
+            "SELECT kind,payload,created_at FROM task_events WHERE task_id=? ORDER BY created_at DESC LIMIT 20",
+            (task_id,)).fetchall()
+        comments = db.execute(
+            "SELECT author,body,created_at FROM task_comments WHERE task_id=? ORDER BY created_at DESC LIMIT 8",
+            (task_id,)).fetchall()
+        return {"task_id":row["id"],"title":row["title"],"body":sanitize(row["body"]),
+            "assignee":row["assignee"],"assignee_name":DISPLAY_NAMES.get(row["assignee"],row["assignee"]),
+            "status":STATUS_MAP.get(row["status"],row["status"].upper()),"raw_status":row["status"],
+            "priority":row["priority"],"created_at":ts_iso(row["created_at"]),
+            "started_at":ts_iso(row["started_at"]),"completed_at":ts_iso(row["completed_at"]),
+            "error":row["last_failure_error"],"consecutive_failures":row["consecutive_failures"],
+            "branch_name":row["branch_name"],"block_kind":row["block_kind"],
+            "events":[{"kind":e["kind"],"created_at":ts_iso(e["created_at"]),
+                "summary":_event_summary(e["kind"],e["payload"])} for e in events],
+            "comments":[{"author":c["author"],"body":sanitize(c["body"]),"created_at":ts_iso(c["created_at"])}
+                for c in comments if sanitize(c["body"])]}
+    finally: db.close()
+
+@app.get("/api/activity")
+def get_activity(limit: int=30):
+    db = get_db()
+    if not db: return {"events":[],"db_available":False}
+    try:
+        rows = db.execute(
+            f"SELECT te.task_id,te.kind,te.payload,te.created_at,t.title,t.assignee "
+            f"FROM task_events te JOIN tasks t ON te.task_id=t.id "
+            f"WHERE t.assignee IN ({','.join('?'*len(SGC_PROFILES))}) "
+            f"AND t.title NOT LIKE 'DUMMY%' ORDER BY te.created_at DESC LIMIT ?",
+            [*SGC_PROFILES,limit]).fetchall()
+        events = []; seen = set()
+        for r in rows:
+            key = (r["task_id"],r["kind"],r["created_at"])
+            if key in seen: continue
+            seen.add(key)
+            name = DISPLAY_NAMES.get(r["assignee"],r["assignee"])
+            msg  = _activity_msg(r["kind"],r["payload"],name,r["title"])
+            if msg:
+                events.append({"task_id":r["task_id"],"task_title":r["title"],
+                    "agent":r["assignee"],"agent_name":name,"kind":r["kind"],
+                    "message":msg,"created_at":ts_iso(r["created_at"])})
+        return {"events":events,"db_available":True}
+    except Exception as e:
+        return {"events":[],"db_available":False,"error":str(e)}
+    finally: db.close()
+
+@app.get("/api/approvals")
+def get_approvals():
+    """
+    Returns only GENUINE pending approvals.
+    Stale-approval detection: a blocked task whose block event is followed by
+    non-heartbeat events (comments, child creations, etc.) has already been
+    approved externally. We mark it superseded and exclude it.
+    """
+    db = get_db()
+    if not db: return {"approvals":[],"db_available":False,"superseded":[]}
+
+    try:
+        rows = db.execute(
+            f"SELECT t.id,t.title,t.assignee,t.status,t.created_at,"
+            f"te.created_at as blocked_at,te.payload "
+            f"FROM tasks t JOIN task_events te ON te.task_id=t.id AND te.kind='blocked' "
+            f"WHERE t.assignee IN ({','.join('?'*len(SGC_PROFILES))}) "
+            f"AND t.status='blocked' AND t.title NOT LIKE 'DUMMY%' "
+            f"ORDER BY te.created_at DESC",
+            list(SGC_PROFILES)).fetchall()
+
+        approvals=[]; superseded=[]; seen=set()
+        for r in rows:
+            if r["id"] in seen: continue
+            seen.add(r["id"])
+            try:
+                p = json.loads(r["payload"]) if r["payload"] else {}
+                reason = p.get("reason","Karel approval required")[:250]
+                bk     = p.get("kind","needs_input")
+            except Exception:
+                reason = "Karel approval required"; bk = "needs_input"
+
+            if _is_superseded(db, r["id"], r["blocked_at"]):
+                superseded.append({"task_id":r["id"],"task_title":r["title"],
+                    "assignee_name":DISPLAY_NAMES.get(r["assignee"],r["assignee"]),
+                    "reason":"Approval superseded — work continued after block event.",
+                    "blocked_at":ts_iso(r["blocked_at"])})
+                continue
+
+            approvals.append({"task_id":r["id"],"task_title":r["title"],
+                "assignee":r["assignee"],"assignee_name":DISPLAY_NAMES.get(r["assignee"],r["assignee"]),
+                "blocked_at":ts_iso(r["blocked_at"]),"reason_summary":reason,"block_kind":bk})
+
+        return {"approvals":approvals,"total":len(approvals),
+                "superseded":superseded,"db_available":True}
+    except Exception as e:
+        return {"approvals":[],"total":0,"db_available":False,"error":str(e)}
+    finally: db.close()
+
+@app.get("/api/automations")
+def get_automations():
+    db = get_db()
+    main_task = None; child_tasks = []
+    if db:
+        try:
+            row = db.execute(
+                "SELECT id,title,status,created_at,started_at,completed_at,"
+                "last_failure_error,consecutive_failures,last_heartbeat_at "
+                "FROM tasks WHERE (title LIKE '%Picture Framing Workshop%' OR title LIKE '%PFW Blog%') "
+                "AND assignee='sgc-director' ORDER BY created_at DESC LIMIT 1").fetchone()
+            if row:
+                # Detect if block was superseded
+                is_sup = False
+                if row["status"] == "blocked":
+                    block_ev = db.execute(
+                        "SELECT created_at FROM task_events WHERE task_id=? AND kind='blocked' "
+                        "ORDER BY created_at DESC LIMIT 1",(row["id"],)).fetchone()
+                    if block_ev and _is_superseded(db, row["id"], block_ev["created_at"]):
+                        is_sup = True
+                ms = STATUS_MAP.get(row["status"],row["status"].upper())
+                main_task = {"task_id":row["id"],"title":row["title"],"status":ms,
+                    "raw_status":row["status"],"superseded":is_sup,
+                    "created_at":ts_iso(row["created_at"]),"started_at":ts_iso(row["started_at"]),
+                    "completed_at":ts_iso(row["completed_at"]),
+                    "last_heartbeat":ts_iso(row["last_heartbeat_at"]),
+                    "error":row["last_failure_error"],"consecutive_failures":row["consecutive_failures"]}
+                # Children
+                kids = db.execute(
+                    "SELECT id,title,assignee,status FROM tasks "
+                    "WHERE title LIKE '%PFW Blog Pilot%' ORDER BY created_at ASC LIMIT 10").fetchall()
+                for k in kids:
+                    if k["assignee"] not in SGC_PROFILES: continue
+                    child_tasks.append({"task_id":k["id"],"title":k["title"],
+                        "assignee":k["assignee"],"assignee_name":DISPLAY_NAMES.get(k["assignee"],k["assignee"]),
+                        "status":STATUS_MAP.get(k["status"],k["status"].upper())})
+        except Exception: pass
+        finally: db.close()
+
+    # Find the latest published draft file (not the hardcoded one)
+    drafts_dir = SGC_WS / "picture-framing-workshop" / "drafts"
+    article_title = "How to Frame Sports Memorabilia in Denver"  # default
+    primary_keyword = "sports memorabilia framing Denver"
+    draft_path = drafts_dir / "sports-memorabilia-framing-denver-DRAFT.md"
+    source_exists = draft_path.exists()
+    source_status = source_published_url = source_published_at = None
+    if source_exists:
+        try:
+            for line in draft_path.read_text().splitlines():
+                if line.startswith("status:"):        source_status        = line.split(":",1)[1].strip()
+                if line.startswith("published_url:"): source_published_url = line.split(":",1)[1].strip()
+                if line.startswith("published_at:"):  source_published_at  = line.split(":",1)[1].strip()
+                if line.startswith("primary_keyword:"):primary_keyword      = line.split(":",1)[1].strip()
+        except Exception: pass
+
+    # Find newest published draft
+    published_drafts = []
+    if drafts_dir.exists():
+        for f in drafts_dir.glob("*-DRAFT.md"):
+            try:
+                txt = f.read_text()
+                if "status: PUBLISHED" in txt:
+                    # Extract title from H1
+                    for line in txt.splitlines():
+                        if line.startswith("# ") and "Draft" not in line:
+                            published_drafts.append((f, line[2:].strip()))
+                            break
+            except Exception: pass
+    # Sort by published_at if present, else by file mtime
+    if published_drafts:
+        def key(item):
+            f = item[0]
+            try:
+                txt = f.read_text()
+                for line in txt.splitlines():
+                    if line.startswith("published_at:"):
+                        return line.split(":",1)[1].strip()
+            except Exception: pass
+            return f.stat().st_mtime
+        published_drafts.sort(key=key, reverse=True)
+        latest_file, latest_title = published_drafts[0]
+        article_title = latest_title
+        draft_path = latest_file
+        # Re-read frontmatter from latest
+        try:
+            for line in draft_path.read_text().splitlines():
+                if line.startswith("status:"):        source_status        = line.split(":",1)[1].strip()
+                if line.startswith("published_url:"): source_published_url = line.split(":",1)[1].strip()
+                if line.startswith("published_at:"):  source_published_at  = line.split(":",1)[1].strip()
+                if line.startswith("primary_keyword:"):primary_keyword      = line.split(":",1)[1].strip()
+        except Exception: pass
+
+    production_url  = source_published_url or f"https://pictureframingworkshop.com/blog/{draft_path.stem.replace('-DRAFT','')}"
+    production_live = (source_status == "PUBLISHED")
+
+    return {"blog_automation":{
+        "name":"Picture Framing Workshop Daily Blog",
+        "main_task":main_task,
+        "child_tasks":child_tasks,
+        "source_file": str(draft_path) if source_exists else None,
+        "source_status": source_status,
+        "source_published_at": source_published_at,
+        "production_url": production_url,
+        "production_live": production_live,
+        "article_title": article_title,
+        "primary_keyword": primary_keyword,
+        "all_published": [{"file": str(f), "title": t} for f, t in published_drafts],
+    }}
+@app.get("/api/automations/all")
+def get_automations_all():
+    """Returns all automations: blog + social media per company."""
+    from datetime import date as _date
+    today = _date.today().isoformat()
+
+    # Blog automation (existing logic)
+    blog_resp = get_automations()
+    blog = blog_resp.get("blog_automation", {})
+
+    # Social media queue status
+    queue_dir = SGC_WS / "picture-framing-workshop" / "social-queue"
+    log_file = queue_dir / "log.md"
+    today_queue = queue_dir / f"{today}.md"
+    pm_queue = queue_dir / f"{today}-pm.md"
+
+    recent_posts = []
+    if log_file.exists():
+        lines = [l for l in log_file.read_text().splitlines() if l.startswith("| ")]
+        recent_posts = lines[-10:]  # last 10 entries
+
+    social_status = {
+        "queue_file_exists": today_queue.exists(),
+        "queue_path": str(today_queue),
+        "pm_queue_exists": pm_queue.exists(),
+        "log_path": str(log_file),
+        "platforms": {
+            "facebook":  {"configured": True,  "color": "#1877f2", "status": "active"},
+            "instagram": {"configured": True,  "color": "#e1306c", "status": "active"},
+            "pinterest": {"configured": False, "color": "#e60023", "status": "trial_pending",
+                          "app_id": 1590075, "note": "Awaiting Pinterest trial approval"},
+        },
+        "crons": [
+            {"id": "3884b327dbcc", "name": "Daily Social Media (Morning)",
+             "schedule": "0 16 * * 1-6", "schedule_human": "10:00 AM Mountain Time, Mon-Sat",
+             "skill": "pfwks-daily-social", "script": "pfwks-daily-social.sh"},
+            {"id": "c7ef844f6d88", "name": "Daily Social Media (Afternoon)",
+             "schedule": "0 22 * * 1-6", "schedule_human": "4:00 PM Mountain Time, Mon-Sat",
+             "skill": "pfwks-daily-social", "script": "pfwks-daily-social-afternoon.sh"},
+        ],
+        "last_10_posts": recent_posts,
+    }
+
+    # Cron list summary
+    cron_summary = []
+    if CRON_JOBS.exists():
+        try:
+            jd = json.loads(CRON_JOBS.read_text())
+            for j in jd.get("jobs", []):
+                if j.get("enabled"):
+                    cron_summary.append({
+                        "id": j["id"],
+                        "name": j["name"],
+                        "schedule": j["schedule"]["display"],
+                        "skills": j.get("skills", []),
+                        "script": j.get("script"),
+                    })
+        except Exception: pass
+
+    return {
+        "blog": blog,
+        "social": social_status,
+        "all_crons": cron_summary,
+        "generated_at": datetime.now(tz=timezone.utc).isoformat(),
+    }
+
+
+@app.get("/api/ai-tasks")
+def get_ai_tasks():
+    """Returns the AI task timeline: which agent ran what task on which day
+    with which model. Tracks blog + social media tasks from the kanban DB
+    plus recent cron activity from log files."""
+    from datetime import date as _date, timedelta
+    today = _date.today()
+    days = [today - timedelta(days=i) for i in range(6, -1, -1)]  # last 7 days
+
+    # Active model from config
+    import yaml as _yaml
+    model_info = {"provider": "unknown", "model": "unknown"}
+    cfg_path = HOME / ".hermes" / "config.yaml"
+    if cfg_path.exists():
+        try:
+            cfg = _yaml.safe_load(cfg_path.read_text())
+            model_info["provider"] = cfg.get("model", {}).get("provider", "unknown")
+            model_info["model"]    = cfg.get("model", {}).get("default", "unknown")
+        except Exception: pass
+
+    # Cron info with model used
+    crons = []
+    if CRON_JOBS.exists():
+        try:
+            jd = json.loads(CRON_JOBS.read_text())
+            for j in jd.get("jobs", []):
+                if j.get("enabled"):
+                    crons.append({
+                        "id": j["id"],
+                        "name": j["name"],
+                        "schedule": j["schedule"]["display"],
+                        "schedule_human": _schedule_to_human(j["schedule"]["display"]),
+                        "skills": j.get("skills", []),
+                        "script": j.get("script"),
+                        "model": model_info["model"],
+                        "provider": model_info["provider"],
+                    })
+        except Exception: pass
+
+    # Blog tasks from kanban DB (last 7 days)
+    blog_tasks = []
+    social_posts = []
+    db = get_db()
+    if db:
+        try:
+            seven_days_ago = int((today - timedelta(days=6)).timestamp())
+            pl = ",".join("?"*len(SGC_PROFILES)); sl = list(SGC_PROFILES)
+            for r in db.execute(
+                f"SELECT id, title, assignee, status, completed_at, created_at "
+                f"FROM tasks WHERE assignee IN ({pl}) "
+                f"AND status='completed' AND completed_at >= ? "
+                f"ORDER BY completed_at DESC LIMIT 50",
+                sl + [seven_days_ago]).fetchall():
+                task = dict(r)
+                task["completed_at_iso"] = ts_iso(task.get("completed_at"))
+                task["created_at_iso"]   = ts_iso(task.get("created_at"))
+                task["type"] = "blog" if "blog" in (task.get("title","") + task.get("assignee","")).lower() or "blog" in task.get("title","").lower() or task.get("assignee") in ("picture-framing-brand-lead", "content-seo", "web-builder", "qa-controller", "sgc-director") else "social"
+                # Heuristic: if title starts with "PFW" it's a social task
+                if task.get("title","").startswith("PFW —") or "social" in task.get("title","").lower():
+                    task["type"] = "social"
+                blog_tasks.append(task)
+        except Exception as e:
+            blog_tasks = [{"error": str(e)}]
+        finally: db.close()
+
+    # Social log entries
+    log_file = SGC_WS / "picture-framing-workshop" / "social-queue" / "log.md"
+    if log_file.exists():
+        for line in log_file.read_text().splitlines()[-20:]:
+            if line.startswith("| ") and "|" in line[2:]:
+                parts = [p.strip() for p in line.split("|")]
+                if len(parts) >= 5 and parts[1] not in ("", "Date", "------"):
+                    social_posts.append({
+                        "date": parts[1],
+                        "platform": parts[2],
+                        "topic": parts[3],
+                        "url": parts[4],
+                        "image": parts[5] if len(parts) > 5 else "",
+                    })
+
+    return {
+        "model": model_info,
+        "crons": crons,
+        "blog_tasks": blog_tasks,
+        "social_posts": social_posts,
+        "days": [d.isoformat() for d in days],
+        "generated_at": datetime.now(tz=timezone.utc).isoformat(),
+    }
+
+
+def _schedule_to_human(expr: str) -> str:
+    """Convert cron expression to human-readable form."""
+    presets = {
+        "0 12 * * *":   "Daily 4:00 AM Mountain Time",
+        "10 12 * * *":  "Daily 4:10 AM Mountain Time (retry)",
+        "0 16 * * 1-6": "Mon–Sat 10:00 AM Mountain Time (morning social)",
+        "0 22 * * 1-6": "Mon–Sat 4:00 PM Mountain Time (afternoon social)",
+    }
+    return presets.get(expr, expr)
+
+
+@app.get("/api/companies")
+def get_companies():
+    """Returns the list of companies/divisions for filtering."""
+    return {
+        "companies": [
+            {"id":"pfw",         "name":"Picture Framing Workshop",  "color":"#B8824A",
+             "agents":["picture-framing-brand-lead","pfwks-seo-creator",
+                      "pfwks-hero-generator","pfwks-fb-poster","pfwks-ig-poster","pfwks-pin-poster"]},
+            {"id":"sgc",         "name":"Scottish Group Companies",   "color":"#2E6B30",
+             "agents":["sgc-director"]},
+            {"id":"ssg",         "name":"Scottish Stained Glass",     "color":"#8B6914",
+             "agents":["ssg-brand-lead","ssg-church-restoration","ssg-classes"]},
+            {"id":"swt",         "name":"Scottish Window Film",       "color":"#1E5288",
+             "agents":["swt-brand-lead"]},
+            {"id":"shi",         "name":"Scottish Home Improvements", "color":"#7A4B2A",
+             "agents":["shi-brand-lead"]},
+            {"id":"shared",      "name":"Shared Specialists",         "color":"#4a5568",
+             "agents":["web-builder","content-seo","qa-controller"]},
+        ]
+    }
+
+
+@app.get("/api/metrics")
+def get_metrics():
+    db = get_db()
+    if not db: return {"db_available":False}
+    try:
+        now = int(time.time())
+        today0 = int(datetime.now().replace(hour=0,minute=0,second=0,microsecond=0).timestamp())
+        week0  = today0 - 6*86400
+        pl = ",".join("?"*len(SGC_PROFILES)); sl = list(SGC_PROFILES)
+        return {
+            "active_agents":    db.execute(f"SELECT COUNT(DISTINCT assignee) FROM tasks WHERE assignee IN ({pl}) AND status='running'",sl).fetchone()[0],
+            "total_agents":     len(SGC_PROFILES),
+            "tasks_completed_today": db.execute(f"SELECT COUNT(*) FROM tasks WHERE assignee IN ({pl}) AND status='completed' AND completed_at>=?",sl+[today0]).fetchone()[0],
+            "tasks_completed_week":  db.execute(f"SELECT COUNT(*) FROM tasks WHERE assignee IN ({pl}) AND status='completed' AND completed_at>=?",sl+[week0]).fetchone()[0],
+            "pending_approvals": db.execute(f"SELECT COUNT(*) FROM tasks WHERE assignee IN ({pl}) AND status='blocked'",sl).fetchone()[0],
+            "blocked_tasks":     db.execute(f"SELECT COUNT(*) FROM tasks WHERE assignee IN ({pl}) AND status='blocked'",sl).fetchone()[0],
+            "failed_tasks":      db.execute(f"SELECT COUNT(*) FROM tasks WHERE assignee IN ({pl}) AND status IN ('failed','cancelled')",sl).fetchone()[0],
+            "total_tasks":       db.execute(f"SELECT COUNT(*) FROM tasks WHERE assignee IN ({pl}) AND title NOT LIKE 'DUMMY%'",sl).fetchone()[0],
+            "db_available":True,
+        }
+    except Exception as e:
+        return {"db_available":False,"error":str(e)}
+    finally: db.close()

@@ -1,0 +1,327 @@
+/* SGC HQ V2 — Global Design System */
+:root {
+  /* Core palette — warm dark office */
+  --bg:          #0c1018;
+  --bg-panel:    #131820;
+  --bg-card:     #1a2030;
+  --bg-hover:    #1f2840;
+  --border:      #242e42;
+  --border-lt:   #2e3e58;
+
+  --txt:         #e4e8f0;
+  --txt-sec:     #8892a8;
+  --txt-muted:   #424e66;
+
+  /* Brand palette */
+  --green:       #2E6B30;
+  --green-lt:    #3d8e40;
+  --gold:        #B8824A;
+  --gold-lt:     #d4a070;
+  --cream:       #f0e8d8;
+  --wood:        #8B5E3C;
+  --wood-lt:     #a87048;
+
+  /* Office ambient */
+  --floor-a:     #14191f;
+  --floor-b:     #161c24;
+  --wall:        #0e1218;
+  --glass:       rgba(40,120,200,0.08);
+
+  /* Status */
+  --s-idle:      #3d4a5c;
+  --s-work:      #1a6b3a;
+  --s-block:     #7c3a10;
+  --s-done:      #0f4a20;
+  --s-fail:      #6b1a1a;
+  --s-inbox:     #1a2840;
+
+  /* UI */
+  --radius:      8px;
+  --shadow:      0 2px 12px rgba(0,0,0,0.4);
+}
+
+[data-theme="light"] {
+  --bg:       #eef0f4;
+  --bg-panel: #ffffff;
+  --bg-card:  #f6f8fb;
+  --bg-hover: #eff2f6;
+  --border:   #d0d8e8;
+  --border-lt:#b8c4d8;
+  --txt:      #1a202e;
+  --txt-sec:  #4a5870;
+  --txt-muted:#8898b0;
+  --floor-a:  #dde3ea;
+  --floor-b:  #d4dae2;
+  --wall:     #c8d0da;
+}
+
+*,::before,::after{box-sizing:border-box;margin:0;padding:0}
+
+html,body{height:100%;overflow:hidden}
+body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--txt);font-size:13px;line-height:1.5}
+
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border-lt);border-radius:3px}
+
+/* ── App shell ─────────────────────────────────────────────── */
+.app{display:grid;grid-template-rows:48px 1fr;height:100vh;overflow:hidden}
+
+/* ── Topbar ────────────────────────────────────────────────── */
+.topbar{
+  display:flex;align-items:center;gap:12px;
+  padding:0 16px;
+  background:var(--bg-panel);
+  border-bottom:1px solid var(--border);
+  z-index:200;
+}
+.tb-logo{display:flex;align-items:center;gap:8px;font-weight:700;font-size:.95rem;letter-spacing:-.02em}
+.tb-badge{
+  font-size:.6rem;font-weight:800;letter-spacing:.1em;
+  background:var(--green);color:#fff;
+  padding:2px 6px;border-radius:10px;
+}
+.tb-sep{width:1px;height:20px;background:var(--border)}
+.tb-stat{display:flex;align-items:center;gap:4px;font-size:.72rem;color:var(--txt-sec)}
+.tb-stat strong{color:var(--txt);font-variant-numeric:tabular-nums}
+.tb-dot{width:6px;height:6px;border-radius:50%}
+.tb-dot.green{background:#22c55e}
+.tb-dot.yellow{background:#f59e0b;animation:pulse 1.5s ease-in-out infinite}
+.tb-dot.red{background:#ef4444}
+.tb-dot.blue{background:#3b82f6}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.tb-clock{font-size:.72rem;color:var(--txt-sec);font-variant-numeric:tabular-nums}
+.tb-btn{
+  display:flex;align-items:center;justify-content:center;
+  width:28px;height:28px;border-radius:6px;border:1px solid var(--border);
+  background:var(--bg-card);color:var(--txt-sec);cursor:pointer;font-size:.8rem;
+  transition:all .15s
+}
+.tb-btn:hover{background:var(--bg-hover);color:var(--txt);border-color:var(--border-lt)}
+.tb-btn.active{background:var(--green);color:#fff;border-color:var(--green)}
+
+/* ── Main layout ───────────────────────────────────────────── */
+.main{display:flex;height:100%;overflow:hidden}
+
+/* ── Office area ───────────────────────────────────────────── */
+.office-wrap{
+  flex:1;position:relative;overflow:hidden;
+  height:100%;
+  cursor:grab;
+  background:var(--bg);
+}
+.office-wrap:active{cursor:grabbing}
+.office-wrap.panel-collapsed{flex:1}
+
+.office-vp{
+  position:absolute;inset:0;
+  transform-origin:0 0;
+  transition:none;
+}
+
+/* ── Filter bar ────────────────────────────────────────────── */
+.filter-bar{
+  position:absolute;top:8px;left:8px;z-index:100;
+  display:flex;gap:6px;align-items:center;
+  background:rgba(13,16,24,.85);
+  backdrop-filter:blur(8px);
+  border:1px solid var(--border);
+  border-radius:10px;
+  padding:5px 8px;
+}
+.filter-chip{
+  font-size:.65rem;font-weight:600;letter-spacing:.04em;
+  padding:3px 9px;border-radius:8px;
+  border:1px solid var(--border);
+  background:transparent;color:var(--txt-sec);
+  cursor:pointer;transition:all .15s;white-space:nowrap;
+}
+.filter-chip:hover{border-color:var(--border-lt);color:var(--txt)}
+.filter-chip.active{background:var(--green);color:#fff;border-color:var(--green)}
+.filter-div{width:1px;height:14px;background:var(--border)}
+
+/* ── Zoom controls ─────────────────────────────────────────── */
+.zoom-bar{
+  position:absolute;bottom:48px;left:8px;z-index:100;
+  display:flex;flex-direction:column;gap:4px;
+}
+.zoom-btn{
+  width:28px;height:28px;border-radius:6px;
+  border:1px solid var(--border);background:rgba(13,16,24,.85);
+  backdrop-filter:blur(8px);
+  color:var(--txt-sec);cursor:pointer;font-size:.8rem;
+  display:flex;align-items:center;justify-content:center;
+  transition:all .15s;
+}
+.zoom-btn:hover{color:var(--txt);border-color:var(--border-lt)}
+
+/* ── Metrics strip ─────────────────────────────────────────── */
+.metrics{
+  position:absolute;bottom:0;left:0;right:0;
+  display:flex;gap:1px;background:var(--border);
+  border-top:1px solid var(--border);z-index:50;
+}
+.metric{
+  flex:1;padding:5px 8px;background:var(--bg-panel);
+  display:flex;align-items:center;gap:6px;
+}
+.metric-val{font-size:1rem;font-weight:700;font-variant-numeric:tabular-nums}
+.metric-lbl{font-size:.6rem;color:var(--txt-muted);text-transform:uppercase;letter-spacing:.06em}
+.metric-val.green{color:#22c55e}
+.metric-val.blue{color:#3b82f6}
+.metric-val.yellow{color:#f59e0b}
+.metric-val.red{color:#ef4444}
+.metric-val.gray{color:var(--txt-muted)}
+
+/* ── Side panel ────────────────────────────────────────────── */
+.panel{
+  width:300px;
+  background:var(--bg-panel);
+  border-left:1px solid var(--border);
+  display:flex;flex-direction:column;
+  transition:width .25s ease;
+  overflow:hidden;
+  flex-shrink:0;
+}
+.panel.collapsed{width:0;border-left:none}
+
+.panel-toggle{
+  position:absolute;right:300px;top:50%;transform:translateY(-50%);
+  width:16px;height:48px;
+  background:var(--bg-panel);
+  border:1px solid var(--border);
+  border-right:none;border-radius:6px 0 0 6px;
+  cursor:pointer;color:var(--txt-muted);
+  display:flex;align-items:center;justify-content:center;
+  font-size:.7rem;z-index:150;
+  transition:right .25s ease;
+}
+.panel-toggle.collapsed{right:0;border-radius:0 6px 6px 0;border-right:1px solid var(--border);border-left:none}
+.panel-toggle:hover{color:var(--txt)}
+
+.panel-tabs{display:flex;border-bottom:1px solid var(--border);flex-shrink:0;overflow-x:auto;scrollbar-width:thin}
+.ptab{
+  flex:0 0 auto;padding:9px 8px;min-width:50px;
+  font-size:.62rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+  text-align:center;cursor:pointer;
+  color:var(--txt-muted);border-bottom:2px solid transparent;
+  transition:all .15s;white-space:nowrap;
+}
+.ptab:hover{color:var(--txt-sec)}
+.ptab.active{color:var(--gold);border-bottom-color:var(--gold)}
+
+.panel-body{flex:1;overflow-y:auto;padding:10px}
+
+/* ── Activity feed ─────────────────────────────────────────── */
+.act-item{display:flex;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);align-items:flex-start}
+.act-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;margin-top:4px}
+.act-msg{font-size:.72rem;color:var(--txt-sec);line-height:1.4}
+.act-time{font-size:.6rem;color:var(--txt-muted);margin-top:2px}
+
+/* ── Agent panel ───────────────────────────────────────────── */
+.ap-head{
+  display:flex;align-items:center;gap:10px;
+  padding:12px;border-bottom:1px solid var(--border);
+}
+.ap-name{font-weight:700;font-size:.9rem}
+.ap-role{font-size:.68rem;color:var(--txt-sec);margin-top:1px}
+.ap-grid{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;padding:10px 12px;font-size:.7rem}
+.ap-lbl{color:var(--txt-muted)}
+.ap-val{color:var(--txt-sec);word-break:break-word}
+
+/* ── Task cards ────────────────────────────────────────────── */
+.task-card{
+  background:var(--bg-card);border:1px solid var(--border);
+  border-radius:6px;padding:9px;margin:5px 0;
+}
+.tc-title{font-weight:600;font-size:.78rem;line-height:1.3;margin-bottom:5px}
+.tc-meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.badge{
+  display:inline-block;padding:2px 6px;border-radius:4px;
+  font-size:.6rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+}
+.tc-link{font-size:.65rem;color:#3b82f6;text-decoration:none;display:block;margin-top:4px}
+.tc-link:hover{text-decoration:underline}
+
+/* Status badge colors */
+.bs-IDLE,.bs-idle{background:#1e293b;color:#64748b}
+.bs-INBOX{background:#1e293b;color:#94a3b8}
+.bs-WORKING{background:#0f2a1a;color:#22c55e}
+.bs-BLOCKED{background:#2a1000;color:#f87171}
+.bs-COMPLETED{background:#0a180a;color:#4ade80}
+.bs-ARCHIVED{background:#141414;color:#4b5563}
+.bs-FAILED{background:#1e0000;color:#ef4444}
+.bs-todo{background:#1e293b;color:#94a3b8}
+.bs-running{background:#0f2a1a;color:#22c55e}
+.bs-blocked{background:#2a1000;color:#f87171}
+.bs-completed{background:#0a180a;color:#4ade80}
+
+/* ── Approval cards ────────────────────────────────────────── */
+.app-card{
+  background:#1a0e00;border:1px solid #7c3a00;
+  border-radius:6px;padding:10px;margin:5px 0;
+}
+.app-title{font-weight:700;font-size:.78rem;color:#fb923c;margin-bottom:4px}
+.app-reason{font-size:.68rem;color:#d97706;line-height:1.4}
+.app-agent{font-size:.63rem;color:var(--txt-muted);margin-top:4px}
+
+/* ── Empty state ───────────────────────────────────────────── */
+.empty{text-align:center;padding:28px 16px;color:var(--txt-muted)}
+.empty-icon{font-size:1.8rem;margin-bottom:8px}
+.empty-title{font-size:.82rem;font-weight:600;color:var(--txt-sec)}
+.empty-sub{font-size:.7rem;margin-top:3px}
+
+/* ── Tooltip ───────────────────────────────────────────────── */
+.tooltip{
+  position:absolute;z-index:500;
+  background:rgba(10,14,20,.95);
+  border:1px solid var(--border-lt);
+  border-radius:8px;padding:8px 10px;
+  min-width:140px;max-width:220px;
+  pointer-events:none;
+  box-shadow:var(--shadow);
+}
+.tt-name{font-weight:700;font-size:.82rem;color:var(--txt);margin-bottom:3px}
+.tt-role{font-size:.68rem;color:var(--txt-sec)}
+.tt-status{font-size:.65rem;margin-top:4px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.tt-task{font-size:.65rem;color:var(--txt-muted);margin-top:2px;line-height:1.3}
+
+/* ── Animations ────────────────────────────────────────────── */
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.8)}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes type{0%,100%{opacity:1}50%{opacity:.3}}
+@keyframes celebrate{0%{transform:scale(1) rotate(0)}30%{transform:scale(1.3) rotate(-8deg)}70%{transform:scale(1.3) rotate(8deg)}100%{transform:scale(1) rotate(0)}}
+@keyframes warn{0%,100%{transform:translateX(0)}25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
+@keyframes leaf{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.4}}
+@keyframes walk{0%,100%{transform:translateY(0) scaleX(1)}25%{transform:translateY(-2px) scaleX(1)}75%{transform:translateY(-2px) scaleX(1)}}
+@keyframes glow{0%,100%{box-shadow:0 0 4px currentColor}50%{box-shadow:0 0 10px currentColor,0 0 20px currentColor}}
+
+.anim-idle{animation:bob 2.5s ease-in-out infinite}
+.anim-work{animation:type 1.4s step-end infinite}
+.anim-walk{animation:walk 0.6s ease-in-out infinite}
+.anim-collab{animation:bob 1.2s ease-in-out infinite}
+.anim-celebrate{animation:celebrate 0.8s ease-in-out}
+.anim-warn{animation:warn 0.4s ease-in-out infinite}
+
+/* ── Spinner ───────────────────────────────────────────────── */
+.spin{
+  width:18px;height:18px;border:2px solid var(--border);
+  border-top-color:var(--green);border-radius:50%;
+  animation:spin .8s linear infinite;margin:0 auto;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── DB banner ─────────────────────────────────────────────── */
+.db-banner{
+  background:#1a0e00;border:1px solid #7c3a00;
+  border-radius:6px;padding:7px 10px;
+  font-size:.7rem;color:#fb923c;
+  margin-bottom:8px;display:flex;align-items:center;gap:6px;
+}
+
+.section-lbl{
+  font-size:.62rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--txt-muted);padding:8px 0 4px;
+  border-bottom:1px solid var(--border);margin-bottom:5px;
+}
