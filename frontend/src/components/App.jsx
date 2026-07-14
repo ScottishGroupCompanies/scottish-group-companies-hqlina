@@ -7,6 +7,7 @@ import { ActivityFeed, ApprovalPanel, AutomationPanel, TasksPanel } from './Pane
 import { AgentsPanel, AgentDetailModal } from './AgentsPanel.jsx';
 import { AutomationsPanel } from './AutomationsPanel.jsx';
 import { AITasksPanel } from './AITasksPanel.jsx';
+import { CompanyBrain } from './CompanyBrain/index.jsx';
 
 const COMPANY_FILTERS = [
   { label:'All',       value:null },
@@ -27,6 +28,7 @@ const TABS = [
   {id:'agents',  label:'Agents'},
   {id:'tasks',   label:'Tasks'},
   {id:'approvals',label:'Approvals'},
+  {id:'brain',   label:'Company Brain'},
   {id:'automation',label:'Blog'},
   {id:'automations',label:'Automations'},
   {id:'ai',     label:'AI Tasks'},
@@ -224,6 +226,7 @@ export function App(){
                   {activeTab==='agents'     && <AgentsPanel agents={filteredAgents} onSelect={setModalAgent}/>}
                   {activeTab==='tasks'      && <TasksPanel tasks={tasks} dbAvailable={dbAvailable}/>}
                   {activeTab==='approvals'  && <ApprovalPanel approvals={approvals?.approvals||[]} superseded={approvals?.superseded||[]} dbAvailable={dbAvailable}/>}
+                  {activeTab==='brain' && <CompanyBrain/>}
                   {activeTab==='automation' && <AutomationPanel automation={automation}/>}
                   {activeTab==='automations' && <AutomationsPanel/>}
                   {activeTab==='ai' && <AITasksPanel/>}

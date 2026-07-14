@@ -769,3 +769,231 @@ def get_metrics():
     except Exception as e:
         return {"db_available":False,"error":str(e)}
     finally: db.close()
+
+
+# =============================================================================
+# PHASE 2V — COMPANY BRAIN ENDPOINTS
+# =============================================================================
+# Read-only access to ~/sgc-company-brain/ for the visual Company Brain tab.
+# Path-safe: all requests go through vault_reader.py which rejects:
+# - paths outside the vault
+# - hidden files / secrets
+# - template directories
+# No write operations exposed.
+# =============================================================================
+
+try:
+    import vault_reader
+    _VAULT_READER_AVAILABLE = True
+except Exception as _e:
+    _VAULT_READER_AVAILABLE = False
+    _VAULT_READER_IMPORT_ERROR = str(_e)
+
+
+@app.get("/api/brain/health")
+def brain_health():
+    """Check vault availability for the Company Brain tab."""
+    if not _VAULT_READER_AVAILABLE:
+        return {"available": False, "error": _VAULT_READER_IMPORT_ERROR}
+    s = vault_reader.get_summary()
+    return {
+        "available": True,
+        "vault_path": s.get("vault_path"),
+        "total_notes": s.get("total_notes"),
+        "total_domains": s.get("total_domains"),
+    }
+
+
+@app.get("/api/brain/summary")
+def brain_summary():
+    """Top-level Company Brain summary stats."""
+    if not _VAULT_READER_AVAILABLE:
+        raise HTTPException(503, "vault_reader unavailable")
+    s = vault_reader.get_summary()
+    # Build per-unit classifications
+    units = []
+    for u in vault_reader.OPERATING_UNITS:
+        cls = vault_reader.classify_company_status(u["id"], s)
+        units.append({
+            **u,
+            "classification": cls,
+        })
+    # Approvals: count of notes with approval_status != approved
+    approval_dist = s.get("approval", {})
+    open_approvals = sum(
+        v for k, v in approval_dist.items()
+        if k not in ("approved", "agent-curated")
+    )
+    # Internal brands (from registry) — count of unique internal_brand values
+    regs = vault_reader.list_registries()
+    internal_brands = set()
+    for r in regs:
+        if r.get("internal_brand"):
+            internal_brands.add(r["internal_brand"])
+    return {
+        "total_notes": s.get("total_notes"),
+        "operating_units": len(vault_reader.OPERATING_UNITS),
+        "populated_companies": sum(1 for u in units if u["classification"]["status"] == "populated"),
+        "total_domains": s.get("total_domains"),
+        "internal_brands": len(internal_brands),
+        "open_approvals": open_approvals,
+        "approval_distribution": approval_dist,
+        "type_distribution": s.get("types"),
+        "units": units,
+    }
+
+
+@app.get("/api/brain/companies")
+def brain_companies():
+    """All companies with classification + counts."""
+    if not _VAULT_READER_AVAILABLE:
+        raise HTTPException(503, "vault_reader unavailable")
+    s = vault_reader.get_summary()
+    out = []
+    for u in vault_reader.OPERATING_UNITS:
+        cls = vault_reader.classify_company_status(u["id"], s)
+        # Count domains for this unit
+        domain_count = sum(
+            1 for r in vault_reader.list_registries()
+            if vault_reader.canonical_company_id(r["parent_operating_unit"]) == u["id"]
+        )
+        # Recent activity = latest created note
+        notes = vault_reader.list_markdown_files(company=vault_reader._OPERATING_UNIT_ALIASES.get(u["id"], u["id"]))
+        recent = sorted(notes, key=lambda n: n.get("created", ""), reverse=True)
+        recent_title = recent[0]["title"] if recent else None
+        recent_date = recent[0]["created"] if recent else None
+        # Open blockers (status != approved/agent-curated/active)
+        blockers = [n for n in notes if n.get("approval_status") not in ("approved", "agent-curated")]
+        # Missing info: what types are absent
+        have_types = set(n["type"] for n in notes)
+        ideal_types = {"company", "brand-standard", "sop", "decision", "content", "automation", "agent-memory"}
+        missing_types = sorted(ideal_types - have_types)
+        out.append({
+            **u,
+            "classification": cls,
+            "domain_count": domain_count,
+            "recent_title": recent_title,
+            "recent_date": recent_date,
+            "open_blockers": [b["title"] for b in blockers[:5]],
+            "missing_types": missing_types,
+        })
+    return {"companies": out}
+
+
+@app.get("/api/brain/companies/{company_id}/notes")
+def brain_company_notes(company_id: str):
+    """All notes for a specific company (canonical UI id)."""
+    if not _VAULT_READER_AVAILABLE:
+        raise HTTPException(503, "vault_reader unavailable")
+    # Translate UI canonical id → vault id
+    vault_id = vault_reader._OPERATING_UNIT_ALIASES.get(company_id, company_id)
+    notes = vault_reader.list_markdown_files(company=vault_id)
+    return {
+        "company_id": company_id,
+        "vault_id": vault_id,
+        "count": len(notes),
+        "notes": notes,
+    }
+
+
+@app.get("/api/brain/notes/{path:path}")
+def brain_note(path: str):
+    """Read a single note by relative path."""
+    if not _VAULT_READER_AVAILABLE:
+        raise HTTPException(503, "vault_reader unavailable")
+    # vault_reader.read_note already validates path safety
+    note = vault_reader.read_note(path)
+    if not note:
+        raise HTTPException(404, f"note not found or path unsafe: {path}")
+    return note
+
+
+@app.get("/api/brain/domains")
+def brain_domains(
+    company: Optional[str] = None,
+    property_type: Optional[str] = None,
+    lifecycle: Optional[str] = None,
+    verification: Optional[str] = None,
+    active: Optional[bool] = None,
+    development: Optional[bool] = None,
+    retired: Optional[bool] = None,
+):
+    """Searchable/filterable domain registry."""
+    if not _VAULT_READER_AVAILABLE:
+        raise HTTPException(503, "vault_reader unavailable")
+    regs = vault_reader.list_registries()
+    out = []
+    for r in regs:
+        # Filter by company (UI canonical id)
+        if company:
+            ci = vault_reader.canonical_company_id(r["parent_operating_unit"])
+            if ci != company:
+                continue
+        if property_type and r["property_type"] != property_type:
+            continue
+        if lifecycle and r["lifecycle"] != lifecycle:
+            continue
+        if verification and r["verification_status"] != verification:
+            continue
+        # Boolean convenience flags
+        if active is not None:
+            is_active = r["lifecycle"] == "active"
+            if active != is_active:
+                continue
+        if development is not None:
+            is_dev = r["property_type"] == "future-development"
+            if development != is_dev:
+                continue
+        if retired is not None:
+            is_ret = r["property_type"] == "retired-domain"
+            if retired != is_ret:
+                continue
+        # Warning label for future + retired
+        warning = None
+        if r["property_type"] == "future-development":
+            warning = "FUTURE DEVELOPMENT — DO NOT ACTIVATE"
+        elif r["property_type"] == "retired-domain":
+            warning = "RETIRED — security/redirect tracking only"
+        elif r["verification_status"] == "needs-technical-verification":
+            warning = "Needs technical verification"
+        out.append({**r, "warning": warning})
+    return {
+        "count": len(out),
+        "domains": out,
+    }
+
+
+@app.get("/api/brain/search")
+def brain_search(
+    q: str = "",
+    company: Optional[str] = None,
+    note_type: Optional[str] = None,
+    limit: int = 50,
+):
+    """Read-only search across vault notes (title, tags, body)."""
+    if not _VAULT_READER_AVAILABLE:
+        raise HTTPException(503, "vault_reader unavailable")
+    if not q or not q.strip():
+        return {"query": q, "count": 0, "results": []}
+    hits = vault_reader.search(q, company=company, note_type=note_type, limit=limit)
+    return {"query": q, "count": len(hits), "results": hits}
+
+
+@app.get("/api/brain/graph")
+def brain_graph(company: Optional[str] = None):
+    """Knowledge graph for visualization."""
+    if not _VAULT_READER_AVAILABLE:
+        raise HTTPException(503, "vault_reader unavailable")
+    g = vault_reader.build_graph()
+    nodes = g["nodes"]
+    edges = g["edges"]
+    if company:
+        # Filter to nodes that match this company OR are companies
+        nodes = [n for n in nodes
+                 if n.get("company") == company
+                 or n["id"] == company
+                 or (company in vault_reader._OPERATING_UNIT_ALIASES
+                     and vault_reader._OPERATING_UNIT_ALIASES[company] == n["id"])]
+        keep = {n["id"] for n in nodes}
+        edges = [e for e in edges if e["source"] in keep and e["target"] in keep]
+    return {"nodes": nodes, "edges": edges}
