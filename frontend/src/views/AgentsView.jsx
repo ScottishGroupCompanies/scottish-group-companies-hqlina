@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
 import AgentCard from '../components/AgentCard.jsx';
-import SpatialHQ from '../spatial/SpatialHQ.jsx';
+import MiniatureOffice from '../visual/MiniatureOffice.jsx';
 import ViewSelector from '../components/ViewSelector.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { matchesCompany } from '../components/CompanyFilter.jsx';
-import { agentZoneId } from '../spatial/zones.js';
 
 export default function AgentsView({ agents, onSelect, companyFilter }) {
   const [view, setView] = useState('grid');
@@ -66,11 +65,10 @@ export default function AgentsView({ agents, onSelect, companyFilter }) {
         </select>
       </div>
 
-      {view === 'spatial' && (
-        <SpatialHQ
+      {view === 'workspace' && (
+        <MiniatureOffice
           agents={filtered}
           onSelect={onSelect}
-          companyFilter={companyFilter}
           selectedProfileId={null}
         />
       )}

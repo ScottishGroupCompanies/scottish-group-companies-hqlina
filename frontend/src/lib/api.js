@@ -40,22 +40,39 @@ export const Api = {
 
 /**
  * Stub for operational actions (Pause / Resume / Cancel / Retry / Assign).
- * The canonical backend currently exposes only GET endpoints; POST calls
- * would 405 against the existing routes. This wrapper surfaces that fact
- * honestly instead of pretending an action succeeded.
+ * Wires to the canonical FastAPI POST /api/agents/{id}/{action} which records
+ * a `command` task_event in kanban.db so the dispatcher can react.
  */
-export async function performAgentAction(_agentId, _action, _payload) {
-  return {
-    ok: false,
-    reason: 'Backend connection required',
-    detail: 'No POST endpoint exists in the canonical FastAPI backend. The action is shown disabled in the UI until one is added.',
-  };
+export async function performAgentAction(agentId, action, payload) {
+  try {
+    const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/${encodeURIComponent(action)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {}),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, reason: json.detail || `Backend returned ${res.status}`, detail: json };
+    }
+    return { ok: true, action, task_id: json.task_id, detail: json.detail };
+  } catch (e) {
+    return { ok: false, reason: e.message, detail: 'Network error calling backend' };
+  }
 }
 
-export async function createTask(_payload) {
-  return {
-    ok: false,
-    reason: 'Backend connection required',
-    detail: 'No POST endpoint exists for task creation. The form is shown disabled in the UI.',
-  };
+export async function createTask(payload) {
+  try {
+    const res = await fetch('/api/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, reason: json.detail || `Backend returned ${res.status}`, detail: json };
+    }
+    return { ok: true, task: json };
+  } catch (e) {
+    return { ok: false, reason: e.message, detail: 'Network error calling backend' };
+  }
 }

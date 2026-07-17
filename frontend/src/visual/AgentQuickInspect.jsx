@@ -8,7 +8,7 @@ import { statusInfo } from '../lib/status.js';
  * opens from the Agents page list). Quick inspect is for "at-a-glance"
  * info while staying in the workspace context.
  */
-export default function AgentQuickInspect({ agent, position, onOpenFull, onClose }) {
+export default function AgentQuickInspect({ agent, position, onOpenFull, onAssign, onClose }) {
   if (!agent) return null;
   const info = statusInfo(agent.current_status);
 
@@ -56,10 +56,19 @@ export default function AgentQuickInspect({ agent, position, onOpenFull, onClose
         )}
       </div>
       <div className="actions">
+        {onAssign && (
+          <button
+            type="button"
+            onClick={() => onAssign(agent)}
+            style={{ background: 'var(--accent)', color: '#fff', borderColor: 'var(--accent)' }}
+          >
+            + Assign task
+          </button>
+        )}
         <button
           type="button"
           onClick={() => onOpenFull?.(agent)}
-          style={{ background: 'var(--accent)', color: '#fff', borderColor: 'var(--accent)' }}
+          style={{ background: 'var(--bg-subtle)' }}
         >
           Open full inspector
         </button>

@@ -1,30 +1,31 @@
 import { useMemo, useState } from 'react';
-import SpatialHQ from '../spatial/SpatialHQ.jsx';
-import { ZONES, agentZoneId } from '../spatial/zones.js';
+import MiniatureOffice from './MiniatureOffice.jsx';
 import { VisualAgentGrid, VisualAgentList } from './VisualAgent.jsx';
-import VisualZone from './VisualZone.jsx';
 import WorkspaceToolbar, { applyStatusFilter } from './WorkspaceToolbar.jsx';
 import WorkspaceLegend from './WorkspaceLegend.jsx';
 import AgentQuickInspect from './AgentQuickInspect.jsx';
+import AssignTaskDialog from './AssignTaskDialog.jsx';
 import { matchesCompany } from '../components/CompanyFilter.jsx';
 import EmptyState from '../components/EmptyState.jsx';
-import { relTime } from '../lib/format.js';
+import { STATIONS } from './stations.js';
 
 /**
  * VisualHQ — the featured module on the Overview page.
- * Three tabs (Spatial / Grid / List), status filter, click → quick inspect
- * (or full inspector via onOpenFull). Driven entirely by the live
- * backend data passed in via props.
+ * Default view: "Workspace" (the new miniature office).
+ * Tabs: Workspace · Grid · List.
  */
 export default function VisualHQ({
   agents,
   companyFilter,
-  onOpenFull,        // (agent) => open full AgentInspector
-  onSelectAgent,     // optional fallback when no popover handler
+  onOpenFull,
+  onSelectAgent,
+  onTaskCreated,
 }) {
-  const [view, setView] = useState('spatial');
+  const [view, setView] = useState('workspace');
   const [filter, setFilter] = useState('all');
   const [quickInspect, setQuickInspect] = useState(null);
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [assignInitialAgent, setAssignInitialAgent] = useState(null);
 
   /* Apply company + status filters */
   const filtered = useMemo(() => {
@@ -34,18 +35,7 @@ export default function VisualHQ({
     return list;
   }, [agents, companyFilter, filter]);
 
-  /* Group agents by zone for spatial view */
-  const grouped = useMemo(() => {
-    const map = new Map(ZONES.map(z => [z.id, []]));
-    for (const a of filtered) {
-      const zid = agentZoneId(a.profile_id);
-      if (map.has(zid)) map.get(zid).push(a);
-    }
-    return map;
-  }, [filtered]);
-
-  /* Counts per status (computed from the FULL list, not filtered, so the
-   * chip badges always reflect ground truth) */
+  /* Counts per status — always from full list so chip badges reflect truth */
   const counts = useMemo(() => {
     const c = { all: (agents || []).length, working: 0, idle: 0, needs_approval: 0, blocked: 0, failed: 0, scheduled: 0 };
     for (const a of (agents || [])) {
@@ -60,21 +50,56 @@ export default function VisualHQ({
     return c;
   }, [agents]);
 
-  /* Working agents (for the sidebar summary card) */
   const workingList = useMemo(() =>
-    (agents || []).filter(a => a.current_status === 'WORKING'),
-  [agents]);
+    (agents || []).filter(a => a.current_status === 'WORKING'), [agents]);
   const attentionList = useMemo(() =>
     (agents || []).filter(a => {
       const s = (a.current_status || '').toUpperCase();
       return s === 'BLOCKED' || s === 'FAILED' || s === 'KAREL_APPROVAL' || s === 'NEEDS_APPROVAL';
-    }),
-  [agents]);
+    }), [agents]);
 
-  /* Quick inspect coordinates — relative to the canvas */
+  /* Per-station occupancy for the sidebar */
+  const occupancyByStation = useMemo(() => {
+    const m = new Map();
+    for (const s of STATIONS) m.set(s.id, []);
+    for (const a of filtered) {
+      const sid = (STATIONS.find(s => s.id === a.profile_id) || {}).id
+        || (STATIONS.find(s => ['sgc-director'].includes(a.profile_id)) || {}).id
+        || 'approval';
+      // We can't reach agentStationId here without importing; do a quick lookup:
+      let station = sid;
+      const map = {
+        'sgc-director': 'director',
+        'content-seo': 'content_seo',
+        'web-builder': 'web_dev',
+        'qa-controller': 'qa',
+        'picture-framing-brand-lead': 'pfw_pod',
+        'pfwks-seo-creator': 'pfw_pod',
+        'pfwks-hero-generator': 'pfw_pod',
+        'pfwks-fb-poster': 'pfw_pod',
+        'pfwks-ig-poster': 'pfw_pod',
+        'pfwks-pin-poster': 'pfw_pod',
+        'pfwks-video-producer': 'pfw_pod',
+        'swt-brand-lead': 'window_film',
+        'shi-brand-lead': 'home_improvements',
+        'ssg-brand-lead': 'ssg_studio',
+        'ssg-church-restoration': 'ssg_studio',
+        'ssg-classes': 'ssg_studio',
+      };
+      station = map[a.profile_id] || 'approval';
+      m.get(station)?.push(a);
+    }
+    return m;
+  }, [filtered]);
+
   function handleSelect(agent) {
     setQuickInspect({ agent });
     if (onSelectAgent) onSelectAgent(agent);
+  }
+
+  function openAssign(initialAgent = null) {
+    setAssignInitialAgent(initialAgent);
+    setAssignOpen(true);
   }
 
   return (
@@ -86,11 +111,28 @@ export default function VisualHQ({
             {filtered.length} of {agents?.length || 0} agents · idle agents stay visible
           </span>
         </div>
-        <WorkspaceToolbar view={view} onView={setView} filter={filter} onFilter={setFilter} counts={counts} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <WorkspaceToolbar view={view} onView={setView} filter={filter} onFilter={setFilter} counts={counts} />
+          <button
+            type="button"
+            onClick={() => openAssign(null)}
+            style={{
+              background: 'var(--accent)',
+              color: '#fff',
+              borderColor: 'var(--accent)',
+              padding: '6px 14px',
+              fontSize: 'var(--fs-sm)',
+              fontWeight: 700,
+              boxShadow: 'var(--shadow-sm)',
+            }}
+            title="Create a new task for an agent"
+          >
+            + Assign Task
+          </button>
+        </div>
       </header>
 
       <div className="fw-body">
-        {/* Canvas */}
         <div className="fw-canvas">
           {filtered.length === 0 ? (
             <EmptyState
@@ -98,15 +140,14 @@ export default function VisualHQ({
               title="No agents match the current filters"
               sub="Try clearing the status filter or company filter to see idle agents in their zones."
             />
-          ) : view === 'spatial' ? (
-            <SpatialHQ
+          ) : view === 'workspace' ? (
+            <MiniatureOffice
               agents={filtered}
-              onSelect={handleSelect}
-              companyFilter={companyFilter}
+              onSelectAgent={handleSelect}
               selectedProfileId={quickInspect?.agent?.profile_id}
             />
           ) : view === 'grid' ? (
-            <div className="fw-grid" style={{ minHeight: 460 }}>
+            <div className="fw-grid" style={{ minHeight: 540 }}>
               {filtered.map(a => (
                 <VisualAgentGrid
                   key={a.profile_id}
@@ -117,7 +158,7 @@ export default function VisualHQ({
               ))}
             </div>
           ) : (
-            <div className="fw-list" style={{ minHeight: 460 }}>
+            <div className="fw-list" style={{ minHeight: 540 }}>
               {filtered.map(a => (
                 <VisualAgentList
                   key={a.profile_id}
@@ -129,17 +170,17 @@ export default function VisualHQ({
             </div>
           )}
 
-          {quickInspect && (
+          {quickInspect && view !== 'workspace' && (
             <AgentQuickInspect
               agent={quickInspect.agent}
               position={{ x: 12, y: 12 }}
               onOpenFull={(a) => { onOpenFull?.(a); setQuickInspect(null); }}
               onClose={() => setQuickInspect(null)}
+              onAssign={(a) => openAssign(a.profile_id)}
             />
           )}
         </div>
 
-        {/* Sidebar summary */}
         <aside className="fw-sidebar">
           <div className="fw-stat">
             <div className="fw-stat-label">Working now</div>
@@ -194,9 +235,7 @@ export default function VisualHQ({
                     }}
                   >
                     <span style={{ fontWeight: 600 }}>{a.display_name}</span>
-                    <span style={{ color: 'var(--text-faint)' }}>
-                      {a.current_status}
-                    </span>
+                    <span style={{ color: 'var(--text-faint)' }}>{a.current_status}</span>
                   </button>
                 ))}
               </div>
@@ -204,10 +243,10 @@ export default function VisualHQ({
           </div>
 
           <div className="fw-stat">
-            <div className="fw-stat-label">By zone</div>
+            <div className="fw-stat-label">Stations</div>
             <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 3 }}>
-              {ZONES.map(z => {
-                const n = (grouped.get(z.id) || []).length;
+              {STATIONS.map(z => {
+                const n = (occupancyByStation.get(z.id) || []).length;
                 return (
                   <div key={z.id} className="fw-stat-row">
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -224,6 +263,28 @@ export default function VisualHQ({
       </div>
 
       <WorkspaceLegend counts={counts} />
+
+      {assignOpen && (
+        <AssignTaskDialog
+          initialAgent={assignInitialAgent}
+          agents={agents}
+          onClose={() => setAssignOpen(false)}
+          onCreated={(task) => {
+            onTaskCreated?.(task);
+          }}
+        />
+      )}
+
+      {/* In workspace view, the Quick Inspect opens as a floating card anchored to the canvas */}
+      {quickInspect && view === 'workspace' && (
+        <AgentQuickInspect
+          agent={quickInspect.agent}
+          position={{ x: 12, y: 12 }}
+          onOpenFull={(a) => { onOpenFull?.(a); setQuickInspect(null); }}
+          onClose={() => setQuickInspect(null)}
+          onAssign={(a) => openAssign(a.profile_id)}
+        />
+      )}
     </section>
   );
 }

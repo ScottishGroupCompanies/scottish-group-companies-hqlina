@@ -1,13 +1,12 @@
-import { statusInfo } from '../lib/status.js';
-
 /**
- * WorkspaceToolbar — tab switcher (Spatial / Grid / List) and filter chips.
+ * WorkspaceToolbar — tab switcher (Workspace / Grid / List) and filter chips.
  */
+
 export default function WorkspaceToolbar({ view, onView, filter, onFilter, counts }) {
   const tabs = [
-    { id: 'spatial', label: '◰ Spatial' },
-    { id: 'grid',    label: '▦ Grid' },
-    { id: 'list',    label: '☰ List' },
+    { id: 'workspace', label: '◰ Workspace' },
+    { id: 'grid',      label: '▦ Grid' },
+    { id: 'list',      label: '☰ List' },
   ];
 
   const chips = [

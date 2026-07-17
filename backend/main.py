@@ -2,11 +2,11 @@
 Scottish Group Companies HQ — Read-Only Backend Adapter v2
 Binds exclusively to 127.0.0.1. Never writes to kanban.db.
 """
-import json, os, sqlite3, time, urllib.request, urllib.error
+import json, os, re, sqlite3, time, urllib.request, urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 
 HOME        = Path.home()
@@ -101,11 +101,35 @@ STATUS_MAP = {
     "completed":"COMPLETED","archived":"ARCHIVED","failed":"FAILED","cancelled":"FAILED",
 }
 
-app = FastAPI(title="SGC HQ API", version="2.0.0", docs_url="/api/docs")
+ALL_AGENT_IDS = SGC_PROFILES | set(PFW_SOCIAL_AGENTS.keys())
+VALID_PRIORITIES = {0: 0, 1: 5, 2: 10, "low": 0, "normal": 5, "high": 10, 0.0: 0, 5.0: 5, 10.0: 10}
+APPROVAL_KINDS = {"none": None, "brand_lead": "brand_lead_review",
+                   "director": "director_review", "owner": "karel_review"}
+
+app = FastAPI(title="SGC HQ API", version="2.1.0", docs_url="/api/docs")
 app.add_middleware(CORSMiddleware,
     allow_origins=["http://localhost:5173","http://127.0.0.1:5173",
                    "http://localhost:5174","http://127.0.0.1:5174"],
-    allow_methods=["GET"], allow_headers=["*"])
+    allow_methods=["GET","POST"], allow_headers=["*"])
+
+# Local-only auth: a fixed token loaded from ~/.hermes/.env (HQ_LOCAL_TOKEN=...).
+# If unset, write endpoints refuse to run — frontend sees a clean 401/503.
+def _local_token() -> Optional[str]:
+    p = HOME / ".hermes" / ".env"
+    if not p.exists(): return None
+    try:
+        for line in p.read_text().splitlines():
+            m = re.match(r'^\s*HQ_LOCAL_TOKEN\s*=\s*["\']?([^"\']+)["\']?', line)
+            if m: return m.group(1).strip()
+    except Exception: return None
+    return None
+
+def _require_local(x_local_token: Optional[str]) -> None:
+    expected = _local_token()
+    if not expected:
+        raise HTTPException(503, "HQ_LOCAL_TOKEN not configured in ~/.hermes/.env")
+    if x_local_token != expected:
+        raise HTTPException(401, "Invalid or missing X-Local-Token")
 
 # ── DB helpers ─────────────────────────────────────────────────────────────
 
@@ -115,6 +139,18 @@ def get_db() -> Optional[sqlite3.Connection]:
         conn = sqlite3.connect(f"file:{KANBAN_DB}?mode=ro", uri=True,
                                timeout=3, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        return conn
+    except sqlite3.OperationalError:
+        return None
+
+def get_rw_db(timeout: float = 5.0) -> Optional[sqlite3.Connection]:
+    """Short-lived write connection for POST endpoints only. Closes after insert."""
+    if not KANBAN_DB.exists(): return None
+    try:
+        conn = sqlite3.connect(str(KANBAN_DB), timeout=timeout, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
         return conn
     except sqlite3.OperationalError:
         return None
@@ -1114,3 +1150,171 @@ def brain_graph(company: Optional[str] = None):
         keep = {n["id"] for n in nodes}
         edges = [e for e in edges if e["source"] in keep and e["target"] in keep]
     return {"nodes": nodes, "edges": edges}
+
+
+# ── Write endpoints (local-only, requires HQ_LOCAL_TOKEN) ─────────────────
+
+def _new_task_id(prefix: str = "hq") -> str:
+    return f"{prefix}-{int(time.time())}-{int.from_bytes(os.urandom(2), 'big'):x}"
+
+
+@app.post("/api/tasks")
+def post_task(payload: dict, x_local_token: Optional[str] = Header(None)):
+    """
+    Create a real task in kanban.db and emit a `created` task_event.
+
+    Auth: X-Local-Token header must match HQ_LOCAL_TOKEN in ~/.hermes/.env.
+    Bind: 127.0.0.1 only (set at process start).
+    Write strategy: short-lived `mode=rw` connection, BEGIN IMMEDIATE,
+    INSERT into tasks, INSERT task_event(kind='created'), COMMIT, close.
+    """
+    _require_local(x_local_token)
+
+    agent_id = (payload.get("agent_id") or "").strip()
+    if agent_id not in ALL_AGENT_IDS:
+        raise HTTPException(400, f"Unknown agent_id: {agent_id!r}")
+    title = (payload.get("title") or "").strip()
+    if not title:
+        raise HTTPException(400, "title is required")
+    company = (payload.get("company") or "").strip()
+    priority_in = payload.get("priority", 5)
+    if isinstance(priority_in, str):
+        priority = VALID_PRIORITIES.get(priority_in.lower(), 5)
+    else:
+        priority = int(priority_in) if priority_in is not None else 5
+    priority = max(0, min(10, priority))
+    approval_required = bool(payload.get("approval_required", False))
+    approval_kind = (payload.get("approval_level") or "none")
+    block_kind = APPROVAL_KINDS.get(approval_kind) if approval_required else None
+    instructions = (payload.get("instructions") or "").strip()
+    output_destination = (payload.get("output_destination") or "").strip() or None
+    due_at = payload.get("due_at")
+    model = (payload.get("model") or "").strip() or None
+    files_ctx = (payload.get("files") or "").strip() or None
+
+    body_parts = []
+    if instructions: body_parts.append("## Instructions\n" + instructions)
+    if output_destination: body_parts.append(f"## Output destination\n{output_destination}")
+    if model: body_parts.append(f"## Preferred model\n{model}")
+    if files_ctx: body_parts.append("## Related context\n" + files_ctx)
+    if due_at: body_parts.append(f"## Due\n{due_at}")
+    body = "\n\n".join(body_parts) or None
+
+    task_id = _new_task_id("hq")
+    created_at = int(time.time())
+    started_at = int(time.time()) if block_kind is None else None
+
+    conn = get_rw_db(timeout=5.0)
+    if conn is None:
+        raise HTTPException(503, "Database unavailable")
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "INSERT INTO tasks (id,title,body,assignee,status,priority,created_by,"
+            "created_at,started_at,workspace_kind,workspace_path,claim_lock,claim_expires,"
+            "tenant,result,idempotency_key,consecutive_failures,worker_pid,"
+            "max_runtime_seconds,last_heartbeat_at,current_run_id,workflow_template_id,"
+            "current_step_key,skills,max_retries,branch_name,model_override,session_id,"
+            "project_id,goal_mode,goal_max_turns,block_kind,block_recurrences) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                task_id, title, body, agent_id,
+                "todo" if block_kind is None else "blocked",
+                priority,
+                "hq-dashboard",
+                created_at, started_at,
+                "scratch", None, None, None,
+                None, None, None, 0, None,
+                None, None, None, None,
+                None, None, None, None, None, None, None,
+                0, None, block_kind, 0,
+            ),
+        )
+        event_payload = json.dumps({
+            "assignee": agent_id,
+            "status":    "todo" if block_kind is None else "blocked",
+            "title":     title,
+            "source":    "hq-dashboard",
+            "approval_required": approval_required,
+            "company":   company or None,
+            "model":     model,
+        })
+        conn.execute(
+            "INSERT INTO task_events (task_id,kind,payload,created_at) VALUES (?,?,?,?)",
+            (task_id, "created", event_payload, created_at),
+        )
+        conn.commit()
+        return {
+            "ok": True,
+            "task_id": task_id,
+            "status":  "todo" if block_kind is None else "blocked",
+            "created_at": created_at,
+            "assignee": agent_id,
+            "approval_required": approval_required,
+            "block_kind": block_kind,
+        }
+    except sqlite3.OperationalError as e:
+        conn.rollback()
+        msg = str(e).lower()
+        if "locked" in msg or "busy" in msg:
+            raise HTTPException(503, f"Database is busy (dispatcher may be writing). Try again. ({e})")
+        raise HTTPException(500, f"Database error: {e}")
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(500, f"Task creation failed: {e}")
+    finally:
+        conn.close()
+
+
+@app.post("/api/agents/{profile_id}/{action}")
+def post_agent_action(profile_id: str, action: str, payload: Optional[dict] = None,
+                       x_local_token: Optional[str] = Header(None)):
+    """
+    Record a `command` task_event against the agent's most recent active task.
+    Does NOT mutate dispatcher state — the dispatcher reads command events
+    from the events log and reacts. Frontend shows success only after this
+    endpoint returns ok=true.
+    """
+    _require_local(x_local_token)
+    if profile_id not in ALL_AGENT_IDS:
+        raise HTTPException(400, f"Unknown agent: {profile_id!r}")
+    valid_actions = {"pause", "resume", "cancel", "retry", "send_to_approval", "approve", "reject"}
+    if action not in valid_actions:
+        raise HTTPException(400, f"Unknown action: {action!r}")
+
+    now = int(time.time())
+    conn = get_rw_db(timeout=5.0)
+    if conn is None:
+        raise HTTPException(503, "Database unavailable")
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        target = conn.execute(
+            "SELECT id FROM tasks WHERE assignee=? "
+            "AND status IN ('running','blocked','todo') "
+            "ORDER BY created_at DESC LIMIT 1",
+            (profile_id,)).fetchone()
+        if not target:
+            conn.rollback()
+            return {"ok": False, "reason": "no_active_task", "detail": f"No running/blocked/todo task for {profile_id}"}
+        task_id = target["id"]
+        event_payload = json.dumps({
+            "command": action, "author": "hq-dashboard",
+            "feedback": (payload or {}).get("feedback"),
+        })
+        conn.execute(
+            "INSERT INTO task_events (task_id,kind,payload,created_at) VALUES (?,?,?,?)",
+            (task_id, "command", event_payload, now),
+        )
+        conn.commit()
+        return {
+            "ok": True, "action": action, "task_id": task_id,
+            "queued_at": now, "detail": "Dispatcher will pick up the command event.",
+        }
+    except sqlite3.OperationalError as e:
+        conn.rollback()
+        msg = str(e).lower()
+        if "locked" in msg or "busy" in msg:
+            raise HTTPException(503, f"Database busy. Try again. ({e})")
+        raise HTTPException(500, f"Database error: {e}")
+    finally:
+        conn.close()

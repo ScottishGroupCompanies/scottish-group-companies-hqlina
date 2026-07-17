@@ -186,6 +186,7 @@ export default function ModernHQ() {
       {selectedAgentDetail && (
         <AgentInspector
           agent={selectedAgentDetail}
+          agents={agents}
           recentTasks={selectedAgentDetail.recent}
           cronJobs={(automation?.all_crons || automation?.cron_summary || []).filter(j =>
                     j.managed_by?.includes?.(selectedAgentDetail.profile_id)
