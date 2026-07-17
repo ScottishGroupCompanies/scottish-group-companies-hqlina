@@ -4,11 +4,13 @@ import AgentAvatar from '../components/AgentAvatar.jsx';
 import ConnectionStatus from '../components/ConnectionStatus.jsx';
 import ActivityEvent from '../components/ActivityEvent.jsx';
 import EmptyState from '../components/EmptyState.jsx';
+import VisualHQ from '../visual/VisualHQ.jsx';
 import { relTime, fmtNumber } from '../lib/format.js';
 
 export default function OverviewView({
   agents, tasks, activity, metrics, summary,
-  apiOnline, dbAvailable, lastPoll, refresh,
+  apiOnline, dbAvailable, lastPoll, refresh, companyFilter,
+  onSelectAgent,
 }) {
   const todayTasks = tasks.filter(t => {
     if (!t.created_at) return false;
@@ -49,6 +51,13 @@ export default function OverviewView({
         <MetricCard label="Cost today"        value={null} accent="neutral" sub="Unavailable — no token data in provider logs" />
         <MetricCard label="Cost this month"   value={null} accent="neutral" sub="Unavailable — no token data in provider logs" />
       </div>
+
+      {/* Featured Visual HQ */}
+      <VisualHQ
+        agents={agents}
+        companyFilter={companyFilter}
+        onOpenFull={onSelectAgent}
+      />
 
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 'var(--sp-5)' }}>
         {/* Active agents */}

@@ -122,6 +122,8 @@ export default function ModernHQ() {
               dbAvailable={dbAvailable}
               lastPoll={lastPoll}
               refresh={refresh}
+              companyFilter={companyFilter}
+              onSelectAgent={setSelectedAgent}
             />
           )}
           {section === 'agents' && (
