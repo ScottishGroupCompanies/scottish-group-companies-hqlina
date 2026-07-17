@@ -9,8 +9,14 @@ const PLATFORM_LABELS = {
   facebook: 'Facebook', instagram: 'Instagram', pinterest: 'Pinterest', x: 'X (Twitter)',
 };
 const STATUS_COLORS = {
-  active: '#4ade80', trial_pending: '#f59e0b', not_setup: '#94a3b8', failed: '#ef4444',
-};
+    active: '#4ade80', trial_pending: '#f59e0b', not_setup: '#94a3b8',
+    failed: '#ef4444', auth_failed: '#ef4444', error: '#ef4444',
+  };
+  const STATUS_LABEL = {
+    active: 'ACTIVE', auth_failed: 'AUTH FAILED',
+    failed: 'FAILED', error: 'ERROR',
+    trial_pending: 'TRIAL', not_setup: 'NOT SET UP', unknown: 'UNKNOWN',
+  };
 
 export function AutomationsPanel() {
   const [data, setData] = useState(null);
@@ -35,28 +41,67 @@ export function AutomationsPanel() {
 
   return (
     <div>
-      {/* CRONS */}
+      {/* CRONS — enriched with model + provider + last run */}
       <div className="section-lbl">Active Crons ({all_crons.length})</div>
-      {all_crons.map(c => (
-        <div key={c.id} style={{
-          background: 'var(--bg-card)', border: '1px solid var(--border)',
-          borderRadius:6, padding:'8px 10px', marginBottom:6, fontSize:'.7rem',
-        }}>
-          <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:3}}>
-            <span style={{fontWeight:700, color:'var(--txt)'}}>{c.name}</span>
-            <span style={{
-              fontSize:'.6rem', padding:'2px 6px', borderRadius:3, fontWeight:700,
-              background: 'rgba(74,222,128,.15)', color:'#4ade80', border:'1px solid rgba(74,222,128,.3)',
-            }}>ACTIVE</span>
-          </div>
-          <div style={{color:'var(--txt-muted)'}}>
-            <span style={{fontFamily:'monospace', fontSize:'.6rem'}}>{c.schedule}</span>
-            {c.skills?.length > 0 && (
-              <span style={{marginLeft:8}}>· skills: {c.skills.join(', ')}</span>
+      {all_crons.map(c => {
+        const status = c.last_status || 'unknown';
+        const sc = STATUS_COLORS[status] || '#94a3b8';
+        const isErr = status === 'error' || status === 'failed' || status === 'auth_failed';
+        return (
+          <div key={c.id} style={{
+            background: 'var(--bg-card)', border: '1px solid var(--border)',
+            borderLeft: `3px solid ${isErr ? sc : '#4ade80'}`,
+            borderRadius: 6, padding: '8px 10px', marginBottom: 6, fontSize: '.7rem',
+          }}>
+            <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:3}}>
+              <span style={{fontWeight:700, color:'var(--txt)', flex:1, minWidth:0, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap'}}>{c.name}</span>
+              <span style={{
+                fontSize:'.55rem', padding:'2px 6px', borderRadius:3, fontWeight:700,
+                background: `${sc}25`, color: sc, border: `1px solid ${sc}40`,
+                marginLeft: 6, flexShrink: 0,
+              }}>{STATUS_LABEL[status] || status.toUpperCase()}</span>
+            </div>
+            <div style={{color:'var(--txt-muted)', display:'flex', flexWrap:'wrap', gap:6, fontSize:'.6rem'}}>
+              <span style={{fontFamily:'monospace'}}>{c.schedule}</span>
+              {c.provider && c.model && (
+                <span style={{fontFamily:'monospace', color:'var(--txt-sec)'}}>
+                  · {c.provider}/{c.model}
+                </span>
+              )}
+              {c.no_agent && (
+                <span style={{color:'#94a3b8'}}>· script</span>
+              )}
+              {c.deliver && c.deliver !== 'origin' && (
+                <span style={{color:'#4ade80'}}>· 📱 {c.deliver}</span>
+              )}
+            </div>
+            {c.last_run && (
+              <div style={{color:'var(--txt-muted)', fontSize:'.55rem', marginTop:3}}>
+                Last: {c.last_run}
+                {c.last_error && <span style={{color:'#ef4444', marginLeft:6}}>· {c.last_error}</span>}
+              </div>
             )}
           </div>
+        );
+      })}
+
+      {/* TELEGRAM */}
+      {data.social.telegram && (
+        <div style={{
+          background: data.social.telegram.configured ? 'rgba(74,222,128,.08)' : 'rgba(245,158,11,.08)',
+          border: `1px solid ${data.social.telegram.configured ? 'rgba(74,222,128,.3)' : 'rgba(245,158,11,.3)'}`,
+          borderRadius: 6, padding: '8px 10px', marginTop: 10, marginBottom: 6, fontSize: '.7rem',
+        }}>
+          <div style={{fontWeight:700, color: data.social.telegram.configured ? '#4ade80' : '#f59e0b'}}>
+            {data.social.telegram.configured ? '✅' : '⚠️'} Telegram Alerts
+          </div>
+          <div style={{color:'var(--txt-muted)', fontSize:'.6rem', marginTop:3}}>
+            {data.social.telegram.configured
+              ? `Bot ${data.social.telegram.bot} — receives health alerts + daily summary`
+              : 'Not configured — alerts go silent'}
+          </div>
         </div>
-      ))}
+      )}
 
       {/* BLOG AUTOMATION */}
       <div className="section-lbl" style={{marginTop:14}}>Blog Automation</div>

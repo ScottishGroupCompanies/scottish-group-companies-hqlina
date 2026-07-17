@@ -179,6 +179,34 @@ def _is_superseded(db: sqlite3.Connection, task_id: str, blocked_at: int) -> boo
 def health():
     return {"status":"ok","db":"ok" if get_db() else "unavailable","readonly":True}
 
+
+# ── Cron Health (delegates to pfwks-cron-health.py logic) ──────────────────
+@app.get("/api/cron-health")
+def get_cron_health():
+    """Read-only snapshot of Picture Framing Workshop cron jobs.
+
+    Calls the same logic as ~/.hermes/scripts/pfwks-cron-health.py but returns
+    JSON for the HQ Dashboard instead of Markdown for delivery.
+    """
+    import subprocess
+    script = HOME / ".hermes" / "scripts" / "pfwks-cron-health.py"
+    if not script.exists():
+        return {"status": "missing_script", "jobs": []}
+    try:
+        result = subprocess.run(
+            ["python3", str(script), "--json"],
+            capture_output=True, text=True, timeout=15,
+        )
+        out = result.stdout.strip()
+        if out.startswith("{"):
+            import json as _json
+            return _json.loads(out)
+        return {"status": "ok", "raw_stdout": out}
+    except subprocess.TimeoutExpired:
+        return {"status": "timeout"}
+    except Exception as e:
+        return {"status": "error", "error": str(e)}
+
 @app.get("/api/office")
 def get_office():
     meta = load_meta()
@@ -577,16 +605,65 @@ def get_automations_all():
         lines = [l for l in log_file.read_text().splitlines() if l.startswith("| ")]
         recent_posts = lines[-10:]  # last 10 entries
 
+    # Detect real platform status from recent posts log + token health
+    # A platform is "active" only if its MOST RECENT entry is a success (not a failure).
+    # Failure markers: FAILED:, 'status': 'failure', 'code': 2, 'is_transient': False (with error)
+    def _platform_latest_status(platform_name):
+        for line in reversed(recent_posts[-10:]):
+            if platform_name in line and "|" in line:
+                failure_markers = [
+                    "FAILED:",
+                    "'status': 'failure'",
+                    "'error':",
+                    "Authentication failed",
+                    "OAuthException",
+                    "API access blocked",
+                    "Media ID is not available",
+                ]
+                if any(m in line for m in failure_markers):
+                    return "failed"
+                return "ok"
+        return "never"  # No entries
+
+    fb_status = _platform_latest_status("Facebook")
+    ig_status = _platform_latest_status("Instagram")
+    pin_status = _platform_latest_status("Pinterest")
+    fb_recent_ok = fb_status == "ok"
+    ig_recent_ok = ig_status == "ok"
+    pin_recent_ok = pin_status == "ok"
+
+    # Read Telegram config
+    env_path = HOME / ".hermes" / ".env"
+    telegram_configured = False
+    if env_path.exists():
+        env_lines = env_path.read_text().splitlines()
+        telegram_configured = any(
+            l.strip().startswith("TELEGRAM_BOT_TOKEN=") and "=" in l and l.split("=", 1)[1].strip().strip('"').strip("'")
+            for l in env_lines
+        )
+
     social_status = {
         "queue_file_exists": today_queue.exists(),
         "queue_path": str(today_queue),
         "pm_queue_exists": pm_queue.exists(),
         "log_path": str(log_file),
         "platforms": {
-            "facebook":  {"configured": True,  "color": "#1877f2", "status": "active"},
-            "instagram": {"configured": True,  "color": "#e1306c", "status": "active"},
-            "pinterest": {"configured": False, "color": "#e60023", "status": "trial_pending",
-                          "app_id": 1590075, "note": "Awaiting Pinterest trial approval"},
+            "facebook":  {
+                "configured": fb_recent_ok, "color": "#1877f2",
+                "status": "active" if fb_recent_ok else "auth_failed",
+                "note": "Long-lived token" if fb_recent_ok else "Recent post failed — check tokens",
+            },
+            "instagram": {
+                "configured": ig_recent_ok, "color": "#e1306c",
+                "status": "active" if ig_recent_ok else "auth_failed",
+                "note": "@pictureframingworkshop" if ig_recent_ok else "Recent post failed",
+            },
+            "pinterest": {
+                "configured": pin_recent_ok, "color": "#e60023",
+                "status": "active" if pin_recent_ok else "auth_failed",
+                "app_id": 1590075,
+                "note": None if pin_recent_ok else "Token expired — refresh at developers.pinterest.com",
+            },
         },
         "crons": [
             {"id": "3884b327dbcc", "name": "Daily Social Media (Morning)",
@@ -596,22 +673,62 @@ def get_automations_all():
              "schedule": "0 22 * * 1-6", "schedule_human": "4:00 PM Mountain Time, Mon-Sat",
              "skill": "pfwks-daily-social", "script": "pfwks-daily-social-afternoon.sh"},
         ],
+        "telegram": {
+            "configured": telegram_configured,
+            "bot": "@pfwks_alerts_bot" if telegram_configured else None,
+        },
         "last_10_posts": recent_posts,
     }
 
-    # Cron list summary
+    # Cron list summary — enriched with model/provider/last-run info
     cron_summary = []
     if CRON_JOBS.exists():
         try:
             jd = json.loads(CRON_JOBS.read_text())
             for j in jd.get("jobs", []):
                 if j.get("enabled"):
+                    job_id = j["id"]
+                    # Look up last output file for this cron
+                    last_run = None
+                    last_error = None
+                    last_status = None
+                    out_dir = HOME / ".hermes" / "cron" / "output" / job_id
+                    if out_dir.exists():
+                        files = sorted(out_dir.iterdir(), key=lambda p: p.name, reverse=True)
+                        if files:
+                            latest = files[0]
+                            last_run = latest.name[:19].replace("_", " ")
+                            try:
+                                text = latest.read_text()
+                                # Detect errors
+                                err_patterns = ["HTTP 429", "RuntimeError", "Failed",
+                                                "Authentication failed", "API access blocked",
+                                                "Insufficient balance"]
+                                for ep in err_patterns:
+                                    if ep in text:
+                                        last_error = ep
+                                        last_status = "error"
+                                        break
+                                if not last_status:
+                                    if "DONE" in text or "PUBLISHED" in text.upper() or "SENT TO TELEGRAM" in text:
+                                        last_status = "ok"
+                                    else:
+                                        last_status = "unknown"
+                            except Exception:
+                                last_status = "unknown"
                     cron_summary.append({
-                        "id": j["id"],
+                        "id": job_id,
                         "name": j["name"],
                         "schedule": j["schedule"]["display"],
                         "skills": j.get("skills", []),
                         "script": j.get("script"),
+                        "model": j.get("model"),
+                        "provider": j.get("provider"),
+                        "deliver": j.get("deliver"),
+                        "no_agent": j.get("no_agent", False),
+                        "last_run": last_run,
+                        "last_status": last_status,
+                        "last_error": last_error,
                     })
         except Exception: pass
 

@@ -1,0 +1,86 @@
+/**
+ * useHQData — single hook that the modernized shell uses.
+ * Polls the canonical FastAPI backend every 8s, exposes a stable shape,
+ * and surfaces a connection status.
+ */
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { Api } from '../lib/api.js';
+
+const POLL_MS = 8000;
+
+function isOk(...vals) {
+  return vals.some(v => v !== null && v !== undefined);
+}
+
+export function useHQData() {
+  const [agents,     setAgents]     = useState([]);
+  const [tasks,      setTasks]      = useState([]);
+  const [activity,   setActivity]   = useState([]);
+  const [approvals,  setApprovals]  = useState({ approvals: [], superseded: [], db_available: true });
+  const [metrics,    setMetrics]    = useState(null);
+  const [automation, setAutomation] = useState(null);
+  const [companies,  setCompanies]  = useState([]);
+  const [aiTasks,    setAiTasks]    = useState(null);
+  const [cronHealth, setCronHealth] = useState(null);
+  const [dbAvailable,setDbAvailable]= useState(true);
+  const [apiOnline,  setApiOnline]  = useState(true);
+  const [lastPoll,   setLastPoll]   = useState(null);
+  const [isLoading,  setIsLoading]  = useState(true);
+
+  const timerRef = useRef(null);
+
+  const poll = useCallback(async () => {
+    const [a, t, ev, ap, mt, au, co, ai, ch] = await Promise.all([
+      Api.agents(),
+      Api.tasks({ limit: 200 }),
+      Api.activity({ limit: 100 }),
+      Api.approvals(),
+      Api.metrics(),
+      Api.automations(),
+      Api.companies(),
+      Api.aiTasks(),
+      Api.cronHealth(),
+    ]);
+
+    setApiOnline(isOk(a, t));
+    if (a?.agents) setAgents(a.agents);
+    if (t?.tasks)  {
+      setTasks(t.tasks);
+      setDbAvailable(t.db_available !== false);
+    }
+    if (ev?.events) setActivity(ev.events);
+    if (ap)         setApprovals(ap);
+    if (mt)         setMetrics(mt);
+    if (au)         setAutomation(au);
+    if (co?.companies) setCompanies(co.companies);
+    if (ai)         setAiTasks(ai);
+    if (ch)         setCronHealth(ch);
+
+    setLastPoll(new Date());
+    setIsLoading(false);
+  }, []);
+
+  useEffect(() => {
+    poll();
+    timerRef.current = setInterval(poll, POLL_MS);
+    return () => clearInterval(timerRef.current);
+  }, [poll]);
+
+  const refresh = useCallback(() => { poll(); }, [poll]);
+
+  /* Derived values */
+  const summary = useMemo(() => {
+    const total = agents.length;
+    const working = agents.filter(a => a.current_status === 'WORKING').length;
+    const needsApproval = agents.filter(a => a.current_status === 'KAREL_APPROVAL' || a.current_status === 'NEEDS_APPROVAL').length;
+    const blocked = agents.filter(a => a.current_status === 'BLOCKED').length;
+    const failed  = agents.filter(a => a.current_status === 'FAILED').length;
+    return { total, working, needsApproval, blocked, failed };
+  }, [agents]);
+
+  return {
+    agents, tasks, activity, approvals, metrics, automation, companies,
+    aiTasks, cronHealth, dbAvailable, apiOnline, lastPoll, isLoading,
+    refresh, summary,
+  };
+}

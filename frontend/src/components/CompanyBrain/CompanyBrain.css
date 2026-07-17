@@ -1,6 +1,6 @@
-// Company Brain — shared CSS additions for Phase 2V
-// Architectural Midnight palette: dark navy + muted brass/gold highlights
-// No neon, no glow, no sci-fi. Calm, executive, command-center feel.
+/*  Company Brain — shared CSS additions for Phase 2V */
+/*  Architectural Midnight palette: dark navy + muted brass/gold highlights */
+/*  No neon, no glow, no sci-fi. Calm, executive, command-center feel. */
 
 .cb-shell {
   display: flex;
@@ -41,7 +41,7 @@
   padding: 18px;
 }
 
-// === Summary cards row ===
+/*  === Summary cards row === */
 .cb-summary-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -79,7 +79,7 @@
   letter-spacing: 0.08em;
 }
 
-// === Section title ===
+/*  === Section title === */
 .cb-section-title {
   font-size: 0.7rem;
   text-transform: uppercase;
@@ -90,7 +90,7 @@
   border-bottom: 1px solid var(--border);
 }
 
-// === Company cards ===
+/*  === Company cards === */
 .cb-company-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -146,7 +146,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-// === Status badge ===
+/*  === Status badge === */
 .cb-status-badge {
   display: inline-block;
   font-size: 0.58rem;
@@ -161,7 +161,7 @@
 .cb-status-badge.partial { background: rgba(201, 161, 74, 0.18); color: #d9b366; border: 1px solid rgba(201,161,74,0.35); }
 .cb-status-badge.needs-knowledge { background: rgba(107, 111, 122, 0.18); color: #8b909a; border: 1px solid rgba(107,111,122,0.35); }
 
-// === Detail view ===
+/*  === Detail view === */
 .cb-detail {
   padding: 18px;
 }
@@ -246,7 +246,7 @@
 .cb-note-badge.verified { background: rgba(184,130,74,0.18); color: var(--gold-lt); }
 .cb-note-badge.agent-curated { background: rgba(184,130,74,0.10); color: var(--gold); }
 
-// === Knowledge Graph ===
+/*  === Knowledge Graph === */
 .cb-graph-wrap {
   position: relative;
   width: 100%;
@@ -342,7 +342,7 @@
   border-radius: 3px;
 }
 
-// SVG node/edge styles
+/*  SVG node/edge styles */
 .cb-svg-node-company { fill: #B8824A; stroke: #d4a070; stroke-width: 2; }
 .cb-svg-node-domain-cluster { fill: #2B4F70; stroke: #4a7ba6; stroke-width: 1.5; }
 .cb-svg-node-note { fill: #1f2840; stroke: #4a5568; stroke-width: 1; }
@@ -363,7 +363,7 @@
 }
 .cb-svg-node:hover { stroke-width: 3; }
 
-// === Digital properties table ===
+/*  === Digital properties table === */
 .cb-domains-wrap {
   background: var(--bg-card);
   border: 1px solid var(--border);
@@ -453,7 +453,7 @@
   border-color: rgba(239,68,68,0.35);
 }
 
-// === Search panel ===
+/*  === Search panel === */
 .cb-search-wrap {
   display: flex;
   flex-direction: column;
@@ -515,7 +515,7 @@
   font-size: 0.78rem;
 }
 
-// === Tab nav inside Company Brain ===
+/*  === Tab nav inside Company Brain === */
 .cb-tabs {
   display: flex;
   gap: 0;
