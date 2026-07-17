@@ -1,12 +1,10 @@
 /**
- * Station positions for the miniature office scene.
- * Coordinates are in scene pixels (1280×720 canvas, axonometric).
+ * Stations for the new unified Hero Office Scene.
+ * Fewer, larger stations — one continuous floor, no boxed zones.
  *
- * Each station has:
- *   id, label, x/y (top-down screen pos for the station desk centre),
- *   seats: [{ x, y, facing }]   (where an agent character stands/sits)
- *
- * `facing`: one of 'N','S','E','W' (the side their monitor faces, for screen glow).
+ * Brand Row: a single back-wall cluster with three small sign+desk combos
+ * (Window Film, Home Improvements, Stained Glass trio). One tight layout,
+ * not three big rooms.
  */
 
 export const STATIONS = [
@@ -14,145 +12,119 @@ export const STATIONS = [
     id: 'director',
     label: 'Director',
     sublabel: 'Orchestrator',
-    x: 230, y: 220,
     color: '#2E6B30',
-    accent: '#1f5022',
-    seats: [{ x: 230, y: 215, facing: 'N' }],
+    seats: [{ x: 220, y: 200, facing: 'N' }],
   },
   {
     id: 'content_seo',
-    label: 'Content & SEO',
+    label: 'Content · SEO',
     sublabel: 'Brand team',
-    x: 470, y: 200,
     color: '#7c3aed',
-    accent: '#5b21b6',
-    seats: [{ x: 470, y: 195, facing: 'N' }],
+    seats: [
+      { x: 420, y: 195, facing: 'N' },
+      { x: 510, y: 195, facing: 'N' },
+    ],
   },
   {
     id: 'web_dev',
     label: 'Web Dev',
     sublabel: 'Implementation',
-    x: 720, y: 220,
     color: '#1d4ed8',
-    accent: '#1e3a8a',
-    seats: [{ x: 720, y: 215, facing: 'N' }],
+    seats: [{ x: 680, y: 200, facing: 'N' }],
+  },
+  {
+    id: 'meeting',
+    label: 'Collaboration Table',
+    sublabel: 'Human handoffs',
+    color: '#475569',
+    seats: [],   // no agent — humans use this
   },
   {
     id: 'approval',
     label: 'Approval Desk',
     sublabel: 'Human review',
-    x: 990, y: 220,
     color: '#f59e0b',
-    accent: '#b45309',
-    seats: [{ x: 990, y: 215, facing: 'N' }],
-  },
-  {
-    id: 'pfw_pod',
-    label: 'Picture Framing',
-    sublabel: 'Brand · Social · Video',
-    x: 1080, y: 470,
-    color: '#be185d',
-    accent: '#9d174d',
-    seats: [
-      { x: 1000, y: 470, facing: 'N' },
-      { x: 1080, y: 470, facing: 'N' },
-      { x: 1160, y: 470, facing: 'N' },
-      { x: 1080, y: 510, facing: 'N' },
-      { x: 1000, y: 510, facing: 'N' },
-      { x: 1160, y: 510, facing: 'N' },
-      { x: 1080, y: 440, facing: 'N' },
-    ],
+    seats: [],   // approval comes from a human
   },
   {
     id: 'qa',
-    label: 'QA Review',
+    label: 'QA',
     sublabel: 'Verification',
-    x: 820, y: 470,
     color: '#0e7490',
-    accent: '#155e75',
-    seats: [{ x: 820, y: 465, facing: 'N' }],
+    seats: [{ x: 880, y: 200, facing: 'N' }],
   },
   {
-    id: 'publishing',
-    label: 'Publishing',
-    sublabel: 'Delivery',
-    x: 560, y: 470,
-    color: '#10b981',
-    accent: '#047857',
-    seats: [{ x: 560, y: 465, facing: 'N' }],
-  },
-  {
-    id: 'window_film',
-    label: 'Window Film',
-    sublabel: 'SWT',
-    x: 250, y: 470,
-    color: '#0369a1',
-    accent: '#075985',
-    seats: [{ x: 250, y: 465, facing: 'N' }],
-  },
-  {
-    id: 'home_improvements',
-    label: 'Home Improvements',
-    sublabel: 'SHI',
-    x: 380, y: 470,
-    color: '#b45309',
-    accent: '#92400e',
-    seats: [{ x: 380, y: 465, facing: 'N' }],
-  },
-  {
-    id: 'ssg_studio',
-    label: 'Stained Glass Studio',
-    sublabel: 'SSG · CR · Classes',
-    x: 150, y: 600,
-    color: '#a855f7',
-    accent: '#7e22ce',
+    id: 'pfw_pod',
+    label: 'Picture Framing Workshop',
+    sublabel: 'Brand · Social · Video',
+    color: '#be185d',
     seats: [
-      { x: 100, y: 595, facing: 'N' },
-      { x: 175, y: 595, facing: 'N' },
-      { x: 250, y: 595, facing: 'N' },
+      { x: 1010, y: 175, facing: 'N' },
+      { x: 1100, y: 175, facing: 'N' },
+      { x: 1010, y: 245, facing: 'N' },
+      { x: 1100, y: 245, facing: 'N' },
+      { x: 1055, y: 210, facing: 'N' }, // team lead center
+      { x: 1150, y: 175, facing: 'N' },
+      { x: 1150, y: 245, facing: 'N' },
     ],
   },
   {
-    id: 'automation_rack',
-    label: 'Automation / Server Rack',
-    sublabel: 'Cron jobs',
-    x: 720, y: 600,
-    color: '#475569',
-    accent: '#334155',
-    seats: [],   // no human agent — servers run themselves
+    id: 'publishing',
+    label: 'Publishing · Delivery',
+    sublabel: 'Cron jobs publish here',
+    color: '#10b981',
+    seats: [],   // automation, no agent
   },
   {
     id: 'kanban_wall',
     label: 'Kanban Wall',
-    sublabel: 'Status board',
-    x: 990, y: 600,
+    sublabel: 'Live status board',
     color: '#0f766e',
-    accent: '#115e59',
     seats: [],
+  },
+  {
+    id: 'server_rack',
+    label: 'Server Rack',
+    sublabel: 'Cron jobs · agents',
+    color: '#475569',
+    seats: [],
+  },
+  {
+    id: 'brand_row',
+    label: 'Brand Row',
+    sublabel: 'SWT · SHI · SSG · CR · Classes',
+    color: '#a855f7',
+    seats: [
+      { x: 220, y: 470, facing: 'N' }, // SWT
+      { x: 380, y: 470, facing: 'N' }, // SHI
+      { x: 540, y: 470, facing: 'N' }, // SSG
+      { x: 700, y: 470, facing: 'N' }, // Church Restoration
+      { x: 860, y: 470, facing: 'N' }, // Classes
+    ],
   },
 ];
 
-/** Map agent profile_id → station id (matches the seats list) */
+const MAP = {
+  'sgc-director':               'director',
+  'content-seo':                'content_seo',
+  'web-builder':                'web_dev',
+  'qa-controller':              'qa',
+  'picture-framing-brand-lead': 'pfw_pod',
+  'pfwks-seo-creator':          'pfw_pod',
+  'pfwks-hero-generator':       'pfw_pod',
+  'pfwks-fb-poster':            'pfw_pod',
+  'pfwks-ig-poster':            'pfw_pod',
+  'pfwks-pin-poster':           'pfw_pod',
+  'pfwks-video-producer':       'pfw_pod',
+  'swt-brand-lead':             'brand_row',
+  'shi-brand-lead':             'brand_row',
+  'ssg-brand-lead':             'brand_row',
+  'ssg-church-restoration':     'brand_row',
+  'ssg-classes':                'brand_row',
+};
+
 export function agentStationId(profileId) {
-  switch (profileId) {
-    case 'sgc-director':               return 'director';
-    case 'content-seo':                return 'content_seo';
-    case 'web-builder':                return 'web_dev';
-    case 'qa-controller':              return 'qa';
-    case 'picture-framing-brand-lead': return 'pfw_pod';
-    case 'pfwks-seo-creator':          return 'pfw_pod';
-    case 'pfwks-hero-generator':       return 'pfw_pod';
-    case 'pfwks-fb-poster':            return 'pfw_pod';
-    case 'pfwks-ig-poster':            return 'pfw_pod';
-    case 'pfwks-pin-poster':           return 'pfw_pod';
-    case 'pfwks-video-producer':       return 'pfw_pod';
-    case 'swt-brand-lead':             return 'window_film';
-    case 'shi-brand-lead':             return 'home_improvements';
-    case 'ssg-brand-lead':             return 'ssg_studio';
-    case 'ssg-church-restoration':     return 'ssg_studio';
-    case 'ssg-classes':                return 'ssg_studio';
-    default:                            return 'approval';
-  }
+  return MAP[profileId] || 'approval';
 }
 
 export function stationById(id) {

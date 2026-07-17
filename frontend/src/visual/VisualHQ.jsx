@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import MiniatureOffice from './MiniatureOffice.jsx';
+import HeroOfficeScene from './HeroOfficeScene.jsx';
 import { VisualAgentGrid, VisualAgentList } from './VisualAgent.jsx';
 import WorkspaceToolbar, { applyStatusFilter } from './WorkspaceToolbar.jsx';
 import WorkspaceLegend from './WorkspaceLegend.jsx';
@@ -7,7 +7,7 @@ import AgentQuickInspect from './AgentQuickInspect.jsx';
 import AssignTaskDialog from './AssignTaskDialog.jsx';
 import { matchesCompany } from '../components/CompanyFilter.jsx';
 import EmptyState from '../components/EmptyState.jsx';
-import { STATIONS } from './stations.js';
+import { STATIONS, agentStationId } from './stations.js';
 
 /**
  * VisualHQ — the featured module on the Overview page.
@@ -63,31 +63,8 @@ export default function VisualHQ({
     const m = new Map();
     for (const s of STATIONS) m.set(s.id, []);
     for (const a of filtered) {
-      const sid = (STATIONS.find(s => s.id === a.profile_id) || {}).id
-        || (STATIONS.find(s => ['sgc-director'].includes(a.profile_id)) || {}).id
-        || 'approval';
-      // We can't reach agentStationId here without importing; do a quick lookup:
-      let station = sid;
-      const map = {
-        'sgc-director': 'director',
-        'content-seo': 'content_seo',
-        'web-builder': 'web_dev',
-        'qa-controller': 'qa',
-        'picture-framing-brand-lead': 'pfw_pod',
-        'pfwks-seo-creator': 'pfw_pod',
-        'pfwks-hero-generator': 'pfw_pod',
-        'pfwks-fb-poster': 'pfw_pod',
-        'pfwks-ig-poster': 'pfw_pod',
-        'pfwks-pin-poster': 'pfw_pod',
-        'pfwks-video-producer': 'pfw_pod',
-        'swt-brand-lead': 'window_film',
-        'shi-brand-lead': 'home_improvements',
-        'ssg-brand-lead': 'ssg_studio',
-        'ssg-church-restoration': 'ssg_studio',
-        'ssg-classes': 'ssg_studio',
-      };
-      station = map[a.profile_id] || 'approval';
-      m.get(station)?.push(a);
+      const sid = agentStationId(a.profile_id);
+      m.get(sid)?.push(a);
     }
     return m;
   }, [filtered]);
@@ -141,7 +118,7 @@ export default function VisualHQ({
               sub="Try clearing the status filter or company filter to see idle agents in their zones."
             />
           ) : view === 'workspace' ? (
-            <MiniatureOffice
+            <HeroOfficeScene
               agents={filtered}
               onSelectAgent={handleSelect}
               selectedProfileId={quickInspect?.agent?.profile_id}

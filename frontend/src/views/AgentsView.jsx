@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import AgentCard from '../components/AgentCard.jsx';
-import MiniatureOffice from '../visual/MiniatureOffice.jsx';
+import HeroOfficeScene from '../visual/HeroOfficeScene.jsx';
 import ViewSelector from '../components/ViewSelector.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
@@ -66,7 +66,7 @@ export default function AgentsView({ agents, onSelect, companyFilter }) {
       </div>
 
       {view === 'workspace' && (
-        <MiniatureOffice
+        <HeroOfficeScene
           agents={filtered}
           onSelect={onSelect}
           selectedProfileId={null}
