@@ -20,17 +20,17 @@ const SimCanvas = lazy(() => import('./SimCanvas.jsx'));
 /* ── Camera presets (centered on zone) ─────────────────────────── */
 // cam = {x, y, zoom} where x,y are canvas offsets
 const PRESETS = {
-  full:       { x: 120,  y: 80,   zoom: 0.78, label: 'Full HQ',         key: '1' },
-  ssg:        { x: 60,   y: 20,   zoom: 1.15, label: 'SSG Pipeline',    key: '2' },
-  pfw:        { x: -160, y: -60,  zoom: 1.15, label: 'PFW Team',        key: '3' },
-  approval:   { x: 240,  y: -220, zoom: 1.5,  label: 'Approval Room',   key: '4' },
-  publishing: { x: 60,   y: -340, zoom: 1.5,  label: 'Publishing',      key: '5' },
-  active:     { x: 120,  y: 80,   zoom: 0.78, label: 'Active Agents',   key: '6' },
+  full:       { x: 200,  y: 50,   zoom: 0.82, label: 'Full HQ',         key: '1' },
+  ssg:        { x: 260,  y: 80,   zoom: 1.20, label: 'SSG Classes',     key: '2' },
+  pfw:        { x: 340,  y: -80,  zoom: 1.20, label: 'PFW Team',        key: '3' },
+  approval:   { x: -80,  y: -120, zoom: 1.50, label: 'Approval Room',   key: '4' },
+  publishing: { x: -260, y: 20,   zoom: 1.50, label: 'Publishing',      key: '5' },
+  active:     { x: 200,  y: 50,   zoom: 0.82, label: 'Active Agents',   key: '6' },
 };
 
 /* ── Camera lerp hook ──────────────────────────────────────────── */
 function useCameraLerp(target) {
-  const [cam, setCamRaw] = useState({ x: 120, y: 80, zoom: 0.78 });
+  const [cam, setCamRaw] = useState({ x: 200, y: 50, zoom: 0.82 });
   const targetRef = useRef(cam);
   const rafRef    = useRef(null);
 

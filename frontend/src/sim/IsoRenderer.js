@@ -1,755 +1,498 @@
 /**
- * IsoRenderer.js — Phase 3: High-fidelity Canvas2D isometric renderer.
+ * IsoRenderer.js — Phase 3.1: Clear zones, strong state cues, zone labels.
  *
- * Replaces Phase 2 placeholder geometry with:
- *  - Rich architectural zones (warm floors, partial walls, glass dividers,
- *    windows, furniture, monitor glow, planted decor)
- *  - Premium soft-3D character sprites (SVG-quality Canvas paths)
- *  - Task-state lighting (amber approval, purple image studio, green publish)
- *  - Progressive label disclosure (names on hover/active only)
+ * Goals this pass:
+ *  - Warm, readable zone floors with strong color differentiation
+ *  - Permanent zone labels rendered on the canvas at zone center
+ *  - Characters 30% larger, stronger working/approval/blocked glow
+ *  - Denser furniture per zone
+ *  - City-view background (not black void)
+ *  - Approval card + deliverable pins from real data
  *
- * Engine (SimCanvas.jsx) is UNCHANGED — this file only draws pixels.
- * All asset swaps happen here without touching simulation logic.
- *
- * Visual target:
- *   ENV1 (research + writing): dark walnut desks, slate rug, city windows, pendant lights
- *   ENV2 (approval + publishing): amber glass room, marble floor, green publishing desk
- *   CHAR1 (director): adult proportions, role clothing, identity halo, transparent bg
+ * Engine (SimCanvas.jsx, pathfinding.js) untouched.
  */
 
 import { TILE_W, TILE_H, worldToScreen, charScreenPos } from './isoMath.js';
-import { GRID, GRID_H, getZone, ZONES } from './floorPlan.js';
+import { GRID, GRID_H, GRID_W, getZone, ZONES, ZONE_CENTERS } from './floorPlan.js';
 
-/* ── Palette — matches approved style frames ─────────────────────── */
-const P = {
-  // Floors
-  floor_concrete:   '#c8bfb4',
-  floor_wood:       '#b8916a',
-  floor_slate:      '#8a9baa',
-  floor_marble:     '#d8d0c8',
-  floor_dark:       '#2a2030',
-  floor_approval:   '#c4a870',
-  floor_publish:    '#d0d8d0',
-  floor_collab:     '#b4b4c8',
-
-  // Walls
-  wall_cream:       '#f0ece4',
-  wall_walnut:      '#5c3d2e',
-  wall_glass:       'rgba(180,210,240,0.22)',
-  wall_dark:        '#1a1428',
-
-  // Zone accent lighting
-  glow_research:    'rgba(20,180,180,0.18)',
-  glow_writing:     'rgba(100,100,220,0.18)',
-  glow_image:       'rgba(160,80,220,0.28)',
-  glow_qa:          'rgba(200,140,20,0.15)',
-  glow_approval:    'rgba(245,158,11,0.35)',
-  glow_publish:     'rgba(16,185,129,0.20)',
-  glow_dev:         'rgba(20,160,80,0.15)',
-  glow_director:    'rgba(180,140,40,0.12)',
-
-  // Furniture
-  desk_walnut:      '#7c5a3a',
-  desk_light:       '#c8bfb4',
-  desk_white:       '#eaebe8',
-  desk_dark:        '#2a2030',
-  chair_dark:       '#363636',
-  chair_leather:    '#5c3a28',
-  monitor_bg:       '#0a0e18',
-  monitor_rim:      '#303040',
-  server_dark:      '#1a2030',
-  rug_slate:        '#5a6f82',
-  rug_warm:         '#8a7060',
-  table_glass:      'rgba(160,220,255,0.35)',
-
-  // Lighting
-  window_sky:       '#b8d4f0',
-  window_city:      '#7090b8',
-  pendant_warm:     '#f0c060',
-  shadow:           'rgba(0,0,0,0.18)',
+/* ────────────────────────────────── Palette ── */
+const FLOOR = {
+  director:     '#c8a870', research:  '#8aacca', writing:    '#9090cc',
+  image:        '#7a4a90', dev:       '#6aaa7a', qa:         '#c0a060',
+  approval:     '#d4a040', publishing:'#6aaa80', deliverables:'#b08840',
+  collab:       '#8888bb', pfw:       '#a060b0', troubleshoot:'#c06060',
+  server:       '#4a6a8a', corridor:  '#909090',
+};
+const FLOOR_SHADE = {   // slightly darker — left wall face
+  director:     '#a88a50', research:  '#6a8caa', writing:    '#7070aa',
+  image:        '#5a2a70', dev:       '#4a8a5a', qa:         '#a08040',
+  approval:     '#b48020', publishing:'#4a8a60', deliverables:'#906820',
+  collab:       '#6868a0', pfw:       '#804090', troubleshoot:'#a04040',
+  server:       '#2a4a6a', corridor:  '#707070',
+};
+const WALL_COLOR = {
+  director:'#f0e8d8', research:'#e8f0f8', writing:'#ece8f8', image:'#2a1840',
+  dev:'#e8f4ec', qa:'#f8f0e0', approval:'#fff4e0', publishing:'#e8f8ee',
+  deliverables:'#f4ece0', collab:'#eeeef8', pfw:'#f0e8f8',
+  troubleshoot:'#f8e8e8', server:'#1a2a40', corridor:'#e8e8e8',
+};
+const ZONE_GLOW = {
+  research:  'rgba(59,130,246,0.12)',  writing:   'rgba(99,102,241,0.14)',
+  image:     'rgba(168,85,247,0.22)',  approval:  'rgba(245,158,11,0.28)',
+  publishing:'rgba(16,185,129,0.18)', pfw:       'rgba(147,51,234,0.14)',
+  troubleshoot:'rgba(239,68,68,0.18)',server:    'rgba(59,130,246,0.10)',
+};
+const STATUS_RING  = {
+  working:'#22c55e', waiting_approval:'#f59e0b', blocked:'#ef4444',
+  failed:'#dc2626',  idle:'#64748b',              scheduled:'#6366f1',
+  WORKING:'#22c55e', NEEDS_APPROVAL:'#f59e0b',   BLOCKED:'#ef4444', FAILED:'#dc2626',
+};
+const STATUS_GLOW  = {
+  working:'rgba(34,197,94,0.32)',  waiting_approval:'rgba(245,158,11,0.35)',
+  blocked:'rgba(239,68,68,0.30)', failed:'rgba(220,38,38,0.30)',
+  WORKING:'rgba(34,197,94,0.32)', NEEDS_APPROVAL:'rgba(245,158,11,0.35)',
 };
 
-/* ── Zone floor/wall mapping ─────────────────────────────────────── */
-const ZONE_STYLE = {
-  director:     { floor: P.floor_wood,     wall: P.wall_walnut,  rug: P.rug_warm,    glow: P.glow_director  },
-  research:     { floor: P.floor_concrete, wall: P.wall_cream,   rug: P.rug_slate,   glow: P.glow_research  },
-  writing:      { floor: P.floor_concrete, wall: P.wall_cream,   rug: P.rug_slate,   glow: P.glow_writing   },
-  image:        { floor: P.floor_dark,     wall: P.wall_dark,    rug: null,          glow: P.glow_image     },
-  dev:          { floor: P.floor_dark,     wall: P.wall_dark,    rug: null,          glow: P.glow_dev       },
-  qa:           { floor: P.floor_concrete, wall: P.wall_cream,   rug: P.rug_warm,    glow: P.glow_qa        },
-  approval:     { floor: P.floor_approval, wall: '#c4a044',      rug: null,          glow: P.glow_approval  },
-  publishing:   { floor: P.floor_publish,  wall: P.wall_cream,   rug: null,          glow: P.glow_publish   },
-  collab:       { floor: P.floor_collab,   wall: P.wall_cream,   rug: P.rug_slate,   glow: 'rgba(0,0,0,0)'  },
-  deliverables: { floor: P.floor_wood,     wall: P.wall_walnut,  rug: null,          glow: 'rgba(0,0,0,0)'  },
-  corridor:     { floor: P.floor_concrete, wall: P.wall_cream,   rug: null,          glow: 'rgba(0,0,0,0)'  },
-  empty:        { floor: null,             wall: null,           rug: null,          glow: null             },
-};
-
-/* ── Geometry helpers ────────────────────────────────────────────── */
-function isoTop(ctx, sx, sy, tw, th, color, alpha = 1) {
+/* ────────────────────────────── Geometry helpers ── */
+function isoTop(ctx, sx, sy, tw, th, color, alpha=1) {
   if (!color) return;
   ctx.globalAlpha = alpha;
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.moveTo(sx + tw/2, sy);
-  ctx.lineTo(sx + tw,   sy + th/2);
-  ctx.lineTo(sx + tw/2, sy + th);
-  ctx.lineTo(sx,        sy + th/2);
-  ctx.closePath();
-  ctx.fill();
+  ctx.moveTo(sx+tw/2, sy); ctx.lineTo(sx+tw, sy+th/2);
+  ctx.lineTo(sx+tw/2, sy+th); ctx.lineTo(sx, sy+th/2);
+  ctx.closePath(); ctx.fill();
   ctx.globalAlpha = 1;
 }
-
-function isoWallLeft(ctx, sx, sy, tw, th, wallH, color, alpha = 1) {
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = color;
+function isoLeft(ctx, sx, sy, tw, th, h, color, alpha=1) {
+  ctx.globalAlpha = alpha; ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.moveTo(sx,        sy + th/2);
-  ctx.lineTo(sx + tw/2, sy + th);
-  ctx.lineTo(sx + tw/2, sy + th + wallH);
-  ctx.lineTo(sx,        sy + th/2 + wallH);
-  ctx.closePath();
-  ctx.fill();
-  ctx.globalAlpha = 1;
+  ctx.moveTo(sx, sy+th/2); ctx.lineTo(sx+tw/2, sy+th);
+  ctx.lineTo(sx+tw/2, sy+th+h); ctx.lineTo(sx, sy+th/2+h);
+  ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
 }
-
-function isoWallRight(ctx, sx, sy, tw, th, wallH, color, alpha = 1) {
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = color;
+function isoRight(ctx, sx, sy, tw, th, h, color, alpha=1) {
+  ctx.globalAlpha = alpha; ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.moveTo(sx + tw,   sy + th/2);
-  ctx.lineTo(sx + tw/2, sy + th);
-  ctx.lineTo(sx + tw/2, sy + th + wallH);
-  ctx.lineTo(sx + tw,   sy + th/2 + wallH);
-  ctx.closePath();
-  ctx.fill();
-  ctx.globalAlpha = 1;
+  ctx.moveTo(sx+tw, sy+th/2); ctx.lineTo(sx+tw/2, sy+th);
+  ctx.lineTo(sx+tw/2, sy+th+h); ctx.lineTo(sx+tw, sy+th/2+h);
+  ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
 }
-
-function darken(hex, amt) {
-  if (!hex || hex.startsWith('rgba') || hex.startsWith('rgb')) return hex;
-  const c = hex.replace('#','');
-  const r = Math.max(0, parseInt(c.slice(0,2),16) + amt);
-  const g = Math.max(0, parseInt(c.slice(2,4),16) + amt);
-  const b = Math.max(0, parseInt(c.slice(4,6),16) + amt);
+function dk(hex, amt) {
+  if (!hex||hex[0]!=='#') return hex;
+  const n=parseInt(hex.slice(1),16);
+  const r=Math.max(0,Math.min(255,((n>>16)&255)+amt));
+  const g=Math.max(0,Math.min(255,((n>>8)&255)+amt));
+  const b=Math.max(0,Math.min(255,(n&255)+amt));
   return `#${r.toString(16).padStart(2,'0')}${g.toString(16).padStart(2,'0')}${b.toString(16).padStart(2,'0')}`;
 }
 
-/* ── Furniture drawing ───────────────────────────────────────────── */
-function drawDesk(ctx, sx, sy, tw, th, cam, color = P.desk_walnut, w = 0.7) {
-  const z = cam.zoom;
-  const fw = tw * w; const fh = th * w;
-  const ox = (tw - fw) / 2; const oy = th * 0.15;
-  const wallH = 14 * z;
-
-  // Desktop
-  isoTop(ctx, sx + ox, sy + oy, fw, fh, color);
-  // Legs / front face
-  isoWallLeft(ctx,  sx + ox, sy + oy, fw, fh, wallH, darken(color, -30));
-  isoWallRight(ctx, sx + ox, sy + oy, fw, fh, wallH, darken(color, -50));
-
-  // Monitor
-  const mx = sx + ox + fw * 0.35; const my = sy + oy - 22 * z;
-  const mw = fw * 0.38; const mh = 20 * z;
-  ctx.fillStyle = P.monitor_rim;
-  ctx.beginPath(); ctx.roundRect(mx - mw/2, my - mh, mw, mh, 3 * z); ctx.fill();
-  ctx.fillStyle = P.monitor_bg;
-  ctx.beginPath(); ctx.roundRect(mx - mw/2 + 2*z, my - mh + 2*z, mw - 4*z, mh - 4*z, 2*z); ctx.fill();
+/* ────────────────────────────── Background ── */
+function drawBackground(ctx, W, H) {
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#c8daf0'); g.addColorStop(0.5,'#dce8f4'); g.addColorStop(1,'#e8e0d4');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
 }
 
-function drawChair(ctx, sx, sy, tw, th, cam, color = P.chair_dark) {
-  const z = cam.zoom;
-  const cx = sx + tw * 0.55; const cy = sy + th * 0.65;
-  const r = 8 * z;
-  // Seat
-  ctx.fillStyle = color;
+/* ────────────────────────────── Floor tile ── */
+function drawTile(ctx, gx, gy, cam) {
+  const tw=TILE_W*cam.zoom, th=TILE_H*cam.zoom;
+  const {sx,sy}=worldToScreen(gx,gy,cam);
+  const z=getZone(gx,gy);
+  const fc=FLOOR[z]||'#909090';
+
+  isoTop(ctx,sx,sy,tw,th,fc);
+
+  // Subtle glow overlay for active zones
+  const glow=ZONE_GLOW[z];
+  if (glow) isoTop(ctx,sx,sy,tw,th,glow);
+
+  // Thin tile edge
+  ctx.globalAlpha=0.06; ctx.strokeStyle='#000'; ctx.lineWidth=0.5;
   ctx.beginPath();
-  ctx.ellipse(cx, cy, r, r * 0.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // Back
-  ctx.fillStyle = darken(color, -20);
-  ctx.fillRect(cx - r * 0.6, cy - r * 1.4, r * 1.2, r * 1.0);
+  ctx.moveTo(sx+tw/2,sy); ctx.lineTo(sx+tw,sy+th/2);
+  ctx.lineTo(sx+tw/2,sy+th); ctx.lineTo(sx,sy+th/2);
+  ctx.closePath(); ctx.stroke(); ctx.globalAlpha=1;
 }
 
-function drawPlant(ctx, sx, sy, tw, th, cam, side = 'left') {
-  const z = cam.zoom;
-  const px = sx + (side === 'left' ? tw * 0.15 : tw * 0.85);
-  const py = sy + th * 0.6;
-  // Pot
-  ctx.fillStyle = '#c8a870';
-  ctx.beginPath(); ctx.roundRect(px - 6*z, py, 12*z, 10*z, 2*z); ctx.fill();
-  // Leaves
-  ctx.fillStyle = '#4a8a4a';
-  for (let i = 0; i < 4; i++) {
-    const angle = (i / 4) * Math.PI * 2 - Math.PI/4;
-    ctx.beginPath();
-    ctx.ellipse(px + Math.cos(angle)*7*z, py - 4*z + Math.sin(angle)*4*z, 6*z, 4*z, angle, 0, Math.PI * 2);
-    ctx.fill();
+/* ────────────────────────────── Furniture ── */
+function desk(ctx,sx,sy,tw,th,cam,color='#7c5a3a',w=0.72) {
+  const z=cam.zoom, wh=12*z;
+  const fw=tw*w, fh=th*w, ox=(tw-fw)/2, oy=th*0.12;
+  isoTop(ctx,sx+ox,sy+oy,fw,fh,color);
+  isoLeft(ctx,sx+ox,sy+oy,fw,fh,wh,dk(color,-30));
+  isoRight(ctx,sx+ox,sy+oy,fw,fh,wh,dk(color,-50));
+  // monitor
+  const mx=sx+ox+fw*0.35, my=sy+oy-18*z, mw=fw*0.36, mh=16*z;
+  ctx.fillStyle='#222830'; ctx.beginPath();
+  ctx.roundRect(mx-mw/2,my-mh,mw,mh,2*z); ctx.fill();
+  ctx.fillStyle='#0a1020'; ctx.beginPath();
+  ctx.roundRect(mx-mw/2+1.5*z,my-mh+1.5*z,mw-3*z,mh-3*z,1.5*z); ctx.fill();
+}
+function chair(ctx,sx,sy,tw,th,cam) {
+  const z=cam.zoom, cx=sx+tw*0.58, cy=sy+th*0.72, r=7*z;
+  ctx.fillStyle='#3a3a3a';
+  ctx.beginPath(); ctx.ellipse(cx,cy,r,r*0.5,0,0,Math.PI*2); ctx.fill();
+  ctx.fillRect(cx-r*0.55,cy-r*1.3,r*1.1,r*0.9);
+}
+function plant(ctx,sx,sy,tw,th,cam,side='left') {
+  const z=cam.zoom, px=sx+(side==='left'?tw*0.14:tw*0.86), py=sy+th*0.62;
+  ctx.fillStyle='#c89060'; ctx.beginPath();
+  ctx.roundRect(px-5*z,py,10*z,9*z,2*z); ctx.fill();
+  ctx.fillStyle='#3a7a3a';
+  for(let i=0;i<4;i++){
+    const a=(i/4)*Math.PI*2-Math.PI/4;
+    ctx.beginPath(); ctx.ellipse(px+Math.cos(a)*6*z,py-3*z+Math.sin(a)*3.5*z,5*z,3.5*z,a,0,Math.PI*2); ctx.fill();
   }
 }
-
-function drawPendantLight(ctx, sx, sy, tw, th, cam, color = P.pendant_warm) {
-  const z = cam.zoom;
-  const lx = sx + tw * 0.5; const ly = sy + th * 0.15;
-  // Shade
-  ctx.fillStyle = '#8a7030';
+function pendant(ctx,sx,sy,tw,th,cam) {
+  const z=cam.zoom, lx=sx+tw*0.5, ly=sy+th*0.18;
+  ctx.fillStyle='#7a6030';
+  ctx.beginPath(); ctx.moveTo(lx,ly); ctx.lineTo(lx-7*z,ly+9*z); ctx.lineTo(lx+7*z,ly+9*z); ctx.closePath(); ctx.fill();
+  const g=ctx.createRadialGradient(lx,ly+9*z,0,lx,ly+9*z,24*z);
+  g.addColorStop(0,'rgba(255,220,100,0.5)'); g.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=g; ctx.beginPath(); ctx.ellipse(lx,ly+18*z,24*z,14*z,0,0,Math.PI*2); ctx.fill();
+}
+function serverRack(ctx,sx,sy,tw,th,cam) {
+  const z=cam.zoom, rx=sx+tw*0.32, ry=sy+th*0.08, rw=tw*0.36, rh=44*z;
+  ctx.fillStyle='#1a2030'; ctx.beginPath(); ctx.roundRect(rx,ry-rh,rw,rh,3*z); ctx.fill();
+  for(let i=0;i<6;i++){
+    ctx.fillStyle=i%2===0?'#00ff80':'#0080ff'; ctx.globalAlpha=0.65;
+    ctx.fillRect(rx+3*z,ry-rh+5*z+i*7*z,rw-6*z,3*z);
+  }
+  ctx.globalAlpha=1;
+}
+function roundTable(ctx,sx,sy,tw,th,cam) {
+  const z=cam.zoom, cx=sx+tw*0.5, cy=sy+th*0.55;
+  ctx.fillStyle='rgba(160,210,255,0.4)'; ctx.strokeStyle='rgba(180,220,255,0.7)'; ctx.lineWidth=2*z;
+  ctx.beginPath(); ctx.ellipse(cx,cy,tw*0.28,th*0.22,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
+}
+function glassWall(ctx,sx,sy,tw,th,cam,side='left') {
+  const z=cam.zoom, wh=38*z;
+  const color='rgba(180,220,255,0.18)', stroke='rgba(180,220,255,0.5)';
+  ctx.strokeStyle=stroke; ctx.lineWidth=1.5*z;
+  if(side==='left'){
+    ctx.fillStyle=color; ctx.beginPath();
+    ctx.moveTo(sx,sy+th/2); ctx.lineTo(sx+tw/2,sy+th);
+    ctx.lineTo(sx+tw/2,sy+th-wh); ctx.lineTo(sx,sy+th/2-wh);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else {
+    ctx.fillStyle=color; ctx.beginPath();
+    ctx.moveTo(sx+tw,sy+th/2); ctx.lineTo(sx+tw/2,sy+th);
+    ctx.lineTo(sx+tw/2,sy+th-wh); ctx.lineTo(sx+tw,sy+th/2-wh);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+}
+function window_(ctx,sx,sy,tw,th,cam) {
+  const z=cam.zoom, wh=40*z;
+  ctx.fillStyle='rgba(120,180,240,0.45)';
   ctx.beginPath();
-  ctx.moveTo(lx, ly - 2*z);
-  ctx.lineTo(lx - 8*z, ly + 10*z);
-  ctx.lineTo(lx + 8*z, ly + 10*z);
+  ctx.moveTo(sx+tw,sy+th/2); ctx.lineTo(sx+tw/2,sy+th);
+  ctx.lineTo(sx+tw/2,sy+th-wh); ctx.lineTo(sx+tw,sy+th/2-wh);
   ctx.closePath(); ctx.fill();
-  // Glow
-  const grad = ctx.createRadialGradient(lx, ly + 10*z, 0, lx, ly + 10*z, 28*z);
-  grad.addColorStop(0, `${color}60`);
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = grad;
-  ctx.beginPath(); ctx.ellipse(lx, ly + 20*z, 28*z, 16*z, 0, 0, Math.PI * 2); ctx.fill();
+  // window frame grid
+  ctx.strokeStyle='rgba(180,220,255,0.6)'; ctx.lineWidth=z;
+  const mid=(sy+th/2+sy+th-wh)/2;
+  ctx.beginPath(); ctx.moveTo(sx+tw*0.75,sy+th/2-wh*0.5); ctx.lineTo(sx+tw*0.62,sy+th-wh*0.5); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(sx+tw,sy+th/2-wh*0.5); ctx.lineTo(sx+tw/2,sy+th-wh*0.5); ctx.stroke();
 }
 
-function drawWindow(ctx, sx, sy, tw, th, cam, side = 'right') {
-  const z = cam.zoom;
-  const wallH = 50 * z;
-  // Window frame on the right wall
-  if (side === 'right') {
-    ctx.fillStyle = '#8aa8c0';
-    ctx.globalAlpha = 0.5;
-    ctx.beginPath();
-    ctx.moveTo(sx + tw,     sy + th/2);
-    ctx.lineTo(sx + tw/2,   sy + th);
-    ctx.lineTo(sx + tw/2,   sy + th - wallH * 0.6);
-    ctx.lineTo(sx + tw,     sy + th/2 - wallH * 0.6);
-    ctx.closePath(); ctx.fill();
-    ctx.globalAlpha = 1;
-    // City silhouette
-    ctx.fillStyle = '#7090b8';
-    ctx.globalAlpha = 0.3;
-    for (let i = 0; i < 3; i++) {
-      const bx = sx + tw * (0.65 + i * 0.12);
-      const by = sy + th * (0.6 - i * 0.05);
-      const bh = (10 + i * 8) * z;
-      const bw = 6 * z;
-      ctx.fillRect(bx, by - bh, bw, bh);
-    }
-    ctx.globalAlpha = 1;
-  }
-}
-
-function drawGlassPartition(ctx, sx, sy, tw, th, cam) {
-  const z = cam.zoom;
-  const wallH = 40 * z;
-  ctx.fillStyle = 'rgba(180,220,255,0.15)';
-  ctx.strokeStyle = 'rgba(180,220,255,0.45)';
-  ctx.lineWidth = 1.5 * z;
-  // Left partition face
-  ctx.beginPath();
-  ctx.moveTo(sx,        sy + th/2);
-  ctx.lineTo(sx + tw/2, sy + th);
-  ctx.lineTo(sx + tw/2, sy + th - wallH);
-  ctx.lineTo(sx,        sy + th/2 - wallH);
-  ctx.closePath();
-  ctx.fill(); ctx.stroke();
-}
-
-function drawServerRack(ctx, sx, sy, tw, th, cam) {
-  const z = cam.zoom;
-  const rx = sx + tw * 0.35; const ry = sy + th * 0.1;
-  const rw = tw * 0.3; const rh = 46 * z;
-  ctx.fillStyle = '#1a2030';
-  ctx.beginPath(); ctx.roundRect(rx, ry - rh, rw, rh, 3*z); ctx.fill();
-  // LED strips
-  for (let i = 0; i < 5; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#00ff88' : '#0088ff';
-    ctx.globalAlpha = 0.7;
-    ctx.fillRect(rx + 4*z, ry - rh + 6*z + i * 8*z, rw - 8*z, 3*z);
-  }
-  ctx.globalAlpha = 1;
-}
-
-function drawRoundTable(ctx, sx, sy, tw, th, cam, color = P.table_glass) {
-  const z = cam.zoom;
-  const cx = sx + tw * 0.5; const cy = sy + th * 0.55;
-  ctx.fillStyle = color;
-  ctx.strokeStyle = 'rgba(180,220,255,0.6)';
-  ctx.lineWidth = 2 * z;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, tw * 0.3, th * 0.25, 0, 0, Math.PI * 2);
-  ctx.fill(); ctx.stroke();
-}
-
-function drawApprovalCard(ctx, cx, cy, cam) {
-  const z = cam.zoom;
-  const w = 60 * z; const h = 38 * z;
-  ctx.fillStyle = 'rgba(255,240,200,0.92)';
-  ctx.strokeStyle = '#f59e0b';
-  ctx.lineWidth = 1.5 * z;
-  ctx.beginPath(); ctx.roundRect(cx - w/2, cy - h - 10*z, w, h, 4*z); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#92400e';
-  ctx.font = `bold ${9*z}px Inter,sans-serif`;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('APPROVAL', cx, cy - h/2 - 10*z);
-  ctx.fillStyle = '#1e3a1e';
-  ctx.font = `${7*z}px Inter,sans-serif`;
-  ctx.fillText('WF-2026-001', cx, cy - h/2 - 10*z + 12*z);
-}
-
-function drawDeliverablePin(ctx, cx, cy, label, cam) {
-  const z = cam.zoom;
-  const w = 72 * z; const h = 44 * z;
-  ctx.fillStyle = 'rgba(255,252,240,0.93)';
-  ctx.strokeStyle = '#c2a060';
-  ctx.lineWidth = 1.5 * z;
-  ctx.shadowColor = 'rgba(0,0,0,0.18)';
-  ctx.shadowBlur = 4 * z;
-  ctx.beginPath(); ctx.roundRect(cx - w/2, cy - h - 4*z, w, h, 4*z); ctx.fill(); ctx.stroke();
-  ctx.shadowBlur = 0;
-  // Push pin
-  ctx.fillStyle = '#e04040';
-  ctx.beginPath(); ctx.arc(cx, cy - h - 4*z, 4*z, 0, Math.PI*2); ctx.fill();
-  ctx.fillStyle = '#5a3a10';
-  ctx.font = `bold ${8*z}px Inter,sans-serif`;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText((label || 'Output').slice(0,12), cx, cy - h/2 - 4*z + 4*z);
-}
-
-/* ── Background plane (sky / city view behind grid) ─────────────── */
-function drawBackground(ctx, W, H, cam) {
-  // Warm cream architectural background — not black void
-  const grad = ctx.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0, '#b8cce0');
-  grad.addColorStop(0.4, '#d8e4f0');
-  grad.addColorStop(1, '#e8e0d8');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H);
-}
-
-/* ── Floor tile rendering ────────────────────────────────────────── */
-function drawFloorTile(ctx, gx, gy, cam) {
-  const tw = TILE_W * cam.zoom;
-  const th = TILE_H * cam.zoom;
-  const { sx, sy } = worldToScreen(gx, gy, cam);
-  const zone = getZone(gx, gy);
-  const zs = ZONE_STYLE[zone];
-  if (!zs || !zs.floor) return;
-
-  // Floor face
-  isoTop(ctx, sx, sy, tw, th, zs.floor);
-
-  // Subtle tile edge
-  ctx.globalAlpha = 0.07;
-  ctx.strokeStyle = '#000';
-  ctx.lineWidth = 0.5;
-  ctx.beginPath();
-  ctx.moveTo(sx + tw/2, sy);
-  ctx.lineTo(sx + tw,   sy + th/2);
-  ctx.lineTo(sx + tw/2, sy + th);
-  ctx.lineTo(sx,        sy + th/2);
-  ctx.closePath(); ctx.stroke();
-  ctx.globalAlpha = 1;
-
-  // Zone glow overlay
-  if (zs.glow && zs.glow !== 'rgba(0,0,0,0)') {
-    isoTop(ctx, sx, sy, tw, th, zs.glow, 1);
-  }
-}
-
-/* ── Zone rug decoration ─────────────────────────────────────────── */
-function drawRug(ctx, gx, gy, cam, color) {
-  const tw = TILE_W * cam.zoom;
-  const th = TILE_H * cam.zoom;
-  const { sx, sy } = worldToScreen(gx, gy, cam);
-  const pad = tw * 0.12;
-  isoTop(ctx, sx + pad, sy + th * 0.06, tw - pad*2, th * 0.88, color, 0.55);
-}
-
-/* ── Wall segment rendering ──────────────────────────────────────── */
-function drawWallSegment(ctx, gx, gy, cam, which) {
-  const tw = TILE_W * cam.zoom;
-  const th = TILE_H * cam.zoom;
-  const { sx, sy } = worldToScreen(gx, gy, cam);
-  const wallH = 38 * cam.zoom;
-  const zone = getZone(gx, gy);
-  const zs = ZONE_STYLE[zone];
-  const wallCol = zs?.wall || P.wall_cream;
-
-  if (which === 'left')  isoWallLeft(ctx,  sx, sy, tw, th, wallH, darken(wallCol, -20), 0.9);
-  if (which === 'right') isoWallRight(ctx, sx, sy, tw, th, wallH, darken(wallCol, -40), 0.9);
-}
-
-/* ── Furniture layout map ────────────────────────────────────────── */
-// [ gx, gy, type, params ]
-const FURNITURE_MAP = [
-  // Director desk
-  [1, 1, 'desk', { color: P.desk_walnut, w: 0.8 }],
-  [1, 1, 'chair', {}],
-  [0, 0, 'plant', { side: 'right' }],
-  [1, 0, 'pendant', {}],
-
-  // Research desks
-  [5, 0, 'desk', { color: P.desk_walnut, w: 0.75 }],
-  [5, 0, 'chair', {}],
-  [6, 1, 'desk', { color: P.desk_walnut, w: 0.75 }],
-  [6, 1, 'chair', {}],
-  [7, 0, 'desk', { color: P.desk_walnut, w: 0.75 }],
-  [7, 0, 'chair', {}],
-  [5, 0, 'pendant', {}],
-  [8, 1, 'pendant', {}],
-  [9, 0, 'plant', {}],
-
-  // Writing desks
-  [11, 0, 'desk', { color: P.desk_walnut, w: 0.8 }],
-  [11, 0, 'chair', {}],
-  [12, 1, 'desk', { color: P.desk_walnut, w: 0.8 }],
-  [12, 1, 'chair', {}],
-  [11, 0, 'pendant', {}],
-  [13, 1, 'plant', {}],
-
-  // Image studio — dark desk + large display
-  [15, 2, 'server', {}], // render station
-  [16, 2, 'desk', { color: P.desk_dark, w: 0.7 }],
-
-  // Dev / automation
-  [17, 5, 'server', {}],
-  [6,  5, 'desk', { color: P.desk_dark, w: 0.7 }],
-  [6,  5, 'chair', {}],
-
-  // QA desks
-  [9,  5, 'desk', { color: P.desk_walnut, w: 0.75 }],
-  [9,  5, 'chair', {}],
-  [10, 5, 'desk', { color: P.desk_walnut, w: 0.75 }],
-  [10, 5, 'chair', {}],
-  [10, 5, 'pendant', {}],
-
-  // Collab round table
-  [6, 4, 'roundtable', {}],
-  [5, 4, 'plant', {}],
-  [7, 4, 'plant', { side:'right' }],
-
-  // Approval room
-  [2, 8, 'roundtable', {}],
-  [1, 8, 'chair', {}],
-  [3, 8, 'chair', {}],
-  [2, 8, 'pendant', {}],
-
-  // Publishing
-  [7, 8, 'desk', { color: P.desk_white, w: 0.8 }],
-  [7, 8, 'chair', {}],
-  [8, 9, 'desk', { color: P.desk_white, w: 0.8 }],
-  [8, 9, 'chair', {}],
-  [8, 9, 'plant', {}],
-
-  // Deliverables wall
-  [12, 8, 'plant', { side: 'left' }],
-  [12, 9, 'plant', { side: 'right' }],
+/* ────────────────────────────── Furniture layout ── */
+const FMAP = [
+  // Director (0-1, 0-2)
+  [0,1,'desk',{color:'#8B6914'}], [0,1,'chair',{}], [0,0,'pendant',{}], [0,2,'plant',{side:'right'}],
+  [1,0,'desk',{color:'#8B6914'}], [1,0,'chair',{}],
+  // Windows on outer edge
+  [0,0,'window',{}], [0,1,'window',{}],
+  // Research (2-4, 0-2)
+  [2,0,'desk',{color:'#5a7090'}],[2,0,'chair',{}],[2,1,'desk',{color:'#5a7090'}],[2,1,'chair',{}],
+  [3,0,'desk',{color:'#5a7090'}],[3,0,'chair',{}],[3,1,'desk',{color:'#5a7090'}],[3,1,'chair',{}],
+  [2,0,'pendant',{}],[4,0,'plant',{}],
+  // Writing (5-6, 0-2)
+  [5,0,'desk',{color:'#6060a0'}],[5,0,'chair',{}],[5,1,'desk',{color:'#6060a0'}],[5,1,'chair',{}],
+  [6,0,'desk',{color:'#6060a0'}],[6,0,'chair',{}],[5,0,'pendant',{}],[6,1,'plant',{}],
+  // Image studio (7-8, 0-2) — dark desks + server-style render station
+  [7,0,'desk',{color:'#3a1a60'}],[7,0,'chair',{}],[7,1,'desk',{color:'#3a1a60'}],[7,1,'chair',{}],
+  [8,0,'server',{}],[7,0,'pendant',{}],
+  // Dev / Automation (9-10)
+  [9,0,'desk',{color:'#2a5040'}],[9,0,'chair',{}],[10,0,'desk',{color:'#2a5040'}],[10,0,'chair',{}],
+  [9,1,'server',{}],[10,1,'server',{}],
+  // QA Review (11-12)
+  [11,0,'desk',{color:'#806030'}],[11,0,'chair',{}],[11,1,'desk',{color:'#806030'}],[11,1,'chair',{}],
+  [12,0,'desk',{color:'#806030'}],[12,0,'chair',{}],[11,0,'pendant',{}],[12,1,'plant',{}],
+  // Glass partitions between zones
+  [4,0,'glass',{side:'left'}],[4,1,'glass',{side:'left'}],
+  [8,0,'glass',{side:'left'}],[8,1,'glass',{side:'left'}],
+  [10,0,'glass',{side:'left'}],[10,1,'glass',{side:'left'}],
+  [12,2,'glass',{side:'left'}],
+  // Collaboration area (0-7, 4)
+  [3,4,'roundTable',{}],[1,4,'plant',{}],[6,4,'plant',{side:'right'}],
+  // Approval room (10-13, 4-6) — glass walled amber
+  [11,4,'roundTable',{}],[10,4,'chair',{}],[12,4,'chair',{}],
+  [11,4,'pendant',{}],[13,4,'plant',{}],
+  // Publishing (14, 0-6)
+  [14,0,'desk',{color:'#206040'}],[14,0,'chair',{}],[14,1,'desk',{color:'#206040'}],[14,1,'chair',{}],
+  [14,4,'desk',{color:'#206040'}],[14,4,'chair',{}],[14,0,'pendant',{}],
+  // PFW Team (0-6, 5-6)
+  [0,5,'desk',{color:'#602080'}],[0,5,'chair',{}],[1,5,'desk',{color:'#602080'}],[1,5,'chair',{}],
+  [2,5,'desk',{color:'#602080'}],[2,5,'chair',{}],[3,5,'desk',{color:'#602080'}],[3,5,'chair',{}],
+  [5,5,'desk',{color:'#602080'}],[5,5,'chair',{}],[0,5,'pendant',{}],[4,5,'plant',{}],
+  // Server room (0-4, 8-9)
+  [0,8,'server',{}],[1,8,'server',{}],[3,8,'server',{}],[4,8,'server',{}],
+  [0,9,'server',{}],[3,9,'server',{}],
 ];
 
-/* ── Furniture drawing dispatch ──────────────────────────────────── */
-function drawFurnitureItem(ctx, gx, gy, type, params, cam) {
-  const tw = TILE_W * cam.zoom;
-  const th = TILE_H * cam.zoom;
-  const { sx, sy } = worldToScreen(gx, gy, cam);
-
-  switch (type) {
-    case 'desk':      drawDesk(ctx, sx, sy, tw, th, cam, params.color, params.w); break;
-    case 'chair':     drawChair(ctx, sx, sy, tw, th, cam); break;
-    case 'plant':     drawPlant(ctx, sx, sy, tw, th, cam, params.side); break;
-    case 'pendant':   drawPendantLight(ctx, sx, sy, tw, th, cam); break;
-    case 'roundtable':drawRoundTable(ctx, sx, sy, tw, th, cam); break;
-    case 'server':    drawServerRack(ctx, sx, sy, tw, th, cam); break;
-    case 'window':    drawWindow(ctx, sx, sy, tw, th, cam); break;
-    case 'glass':     drawGlassPartition(ctx, sx, sy, tw, th, cam); break;
+function drawFurnitureItem(ctx,gx,gy,type,params,cam){
+  const tw=TILE_W*cam.zoom, th=TILE_H*cam.zoom;
+  const {sx,sy}=worldToScreen(gx,gy,cam);
+  switch(type){
+    case 'desk':       desk(ctx,sx,sy,tw,th,cam,params.color);        break;
+    case 'chair':      chair(ctx,sx,sy,tw,th,cam);                    break;
+    case 'plant':      plant(ctx,sx,sy,tw,th,cam,params.side);        break;
+    case 'pendant':    pendant(ctx,sx,sy,tw,th,cam);                  break;
+    case 'server':     serverRack(ctx,sx,sy,tw,th,cam);               break;
+    case 'roundTable': roundTable(ctx,sx,sy,tw,th,cam);               break;
+    case 'glass':      glassWall(ctx,sx,sy,tw,th,cam,params.side);    break;
+    case 'window':     window_(ctx,sx,sy,tw,th,cam);                  break;
   }
 }
 
-/* ── Character rendering — Phase 3 premium SVG-quality ───────────── */
-// Status colors for halo + aura
-const HALO_COLOR = {
-  working:          '#3b82f6',
-  waiting_approval: '#f59e0b',
-  blocked:          '#ef4444',
-  failed:           '#ef4444',
-  idle:             '#64748b',
-  scheduled:        '#6366f1',
-  WORKING:          '#3b82f6',
-  IDLE:             '#64748b',
-  NEEDS_APPROVAL:   '#f59e0b',
-  BLOCKED:          '#ef4444',
-  FAILED:           '#ef4444',
-};
+/* ────────────────────────────── Zone labels ── */
+function drawZoneLabels(ctx, cam) {
+  if (cam.zoom < 0.5) return;
+  for (const [zone, center] of Object.entries(ZONE_CENTERS)) {
+    const info = ZONES[zone];
+    if (!info?.label) continue;
+    const tw=TILE_W*cam.zoom, th=TILE_H*cam.zoom;
+    const {sx,sy}=worldToScreen(center.gx, center.gy, cam);
+    const lx=sx+tw/2, ly=sy+th*0.2;
+    const fs=Math.max(8, 10*cam.zoom);
 
-// Role clothing colors (outer suit)
-const ROLE_COLOR = {
-  'sgc-director':              ['#1e3a6e', '#2a4a8e'],  // navy suit
-  'ssg-brand-lead':            ['#1a5070', '#24678a'],  // teal suit
-  'ssg-classes':               ['#3d2a7a', '#5040a0'],  // indigo
-  'ssg-church-restoration':    ['#2d4a20', '#3d6030'],  // forest green
-  'swt-brand-lead':            ['#0a4060', '#1060a0'],  // cyan-dark
-  'shi-brand-lead':            ['#4a2070', '#6030a0'],  // violet
-  'picture-framing-brand-lead':['#6020a0', '#8030c0'],  // purple
-  'web-builder':               ['#1a5045', '#246860'],  // teal-dark
-  'content-seo':               ['#5a4010', '#786020'],  // amber-dark
-  'qa-controller':             ['#6a1515', '#901e1e'],  // red-dark
-  // Workers
-  'ssg-classes-keyword-research':   ['#1a3568', '#2a4888'],
-  'ssg-classes-content-strategist': ['#3a2078', '#4a3090'],
-  'ssg-classes-blog-writer':        ['#1e2870', '#2e3888'],
-  'ssg-classes-hero-image':         ['#4a1a7a', '#6020a0'],
-  'ssg-classes-seo-qa':             ['#5a3800', '#7a5000'],
-  'ssg-classes-editorial-qa':       ['#5a3000', '#7a4000'],
-  'ssg-classes-blog-publisher':     ['#0a4020', '#126030'],
-  'ssg-classes-reporting':          ['#2a3040', '#3a4050'],
-  'pfwks-seo-creator':              ['#502a70', '#683890'],
-  'pfwks-hero-generator':           ['#6a1850', '#8a2060'],
-  'pfwks-fb-poster':                ['#0a3080', '#1040a0'],
-  'pfwks-ig-poster':                ['#6a1240', '#901650'],
-  'pfwks-pin-poster':               ['#6a0c10', '#901010'],
-  'pfwks-video-producer':           ['#3a1878', '#5020a0'],
-};
+    ctx.font=`600 ${fs}px Inter,system-ui,sans-serif`;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    const tw2=ctx.measureText(info.label).width;
 
-function getClothingColor(agentId) {
-  return ROLE_COLOR[agentId] || ['#2a3a5a', '#3a4a7a'];
-}
+    // Pill background
+    ctx.fillStyle='rgba(0,0,0,0.45)';
+    ctx.beginPath(); ctx.roundRect(lx-tw2/2-5*cam.zoom, ly-fs*0.7, tw2+10*cam.zoom, fs*1.4, 3*cam.zoom);
+    ctx.fill();
 
-/** Draw one Phase 3 character — premium soft-3D style */
-function drawCharacter(ctx, cx, cy, agent, cam, t) {
-  const z = cam.zoom;
-  const status  = (agent.status || agent.current_status || 'idle').toLowerCase();
-  const haloCol = HALO_COLOR[agent.status || agent.current_status] || HALO_COLOR.idle;
-  const [suit1, suit2] = getClothingColor(agent.id);
-  const isWorking  = status === 'working';
-  const isApproval = status === 'waiting_approval';
-  const isBlocked  = status === 'blocked' || status === 'failed';
-  const isWalking  = agent._walking;
-
-  // Animation
-  const pulse  = Math.sin(t * 2.5) * 0.5 + 0.5;          // 0-1, slow
-  const breathe = Math.sin(t * 1.2) * 1.2 * z;            // subtle body sway
-  const walkBob = isWalking ? Math.sin(t * 7.5) * 3.5 * z : 0;
-  const bob = breathe + walkBob;
-  const lean = isWorking ? -4 * z : 0;                     // forward working lean
-
-  // Scale body to be prominently visible
-  const hs = 1.0; // horizontal scale multiplier
-  const BodyW = 22 * z * hs;
-  const BodyH = 44 * z;
-  const HeadR = 12 * z;
-  const LegH  = 18 * z;
-
-  const bx = cx + lean;
-  const by = cy + bob;
-
-  // 1. Task aura glow
-  if (isWorking || isApproval || isBlocked) {
-    const auraColor = isBlocked ? 'rgba(239,68,68,0.22)' : isApproval ? 'rgba(245,158,11,0.28)' : 'rgba(59,130,246,0.24)';
-    const ar = 38 * z * (1 + pulse * 0.12);
-    const grad = ctx.createRadialGradient(bx, by, 0, bx, by, ar);
-    grad.addColorStop(0, auraColor); grad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.ellipse(bx, by, ar, ar * 0.6, 0, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // 2. Legs
-  const legSplit = isWalking ? Math.sin(t * 7.5) * 5 * z : 0;
-  ctx.fillStyle = darken(suit1, -25);
-  // Left leg
-  ctx.beginPath(); ctx.roundRect(bx - BodyW/2 + 2*z, by + BodyH/2, BodyW/2 - 3*z, LegH - legSplit, 3*z); ctx.fill();
-  // Right leg
-  ctx.beginPath(); ctx.roundRect(bx + 2*z, by + BodyH/2, BodyW/2 - 3*z, LegH + legSplit, 3*z); ctx.fill();
-
-  // Shoes
-  ctx.fillStyle = '#222';
-  ctx.beginPath(); ctx.roundRect(bx - BodyW/2 + 1*z, by + BodyH/2 + LegH - legSplit - 4*z, BodyW/2 - 1*z, 5*z, 2*z); ctx.fill();
-  ctx.beginPath(); ctx.roundRect(bx + 2*z, by + BodyH/2 + LegH + legSplit - 4*z, BodyW/2 - 1*z, 5*z, 2*z); ctx.fill();
-
-  // 3. Torso — suit jacket
-  ctx.fillStyle = suit1;
-  ctx.beginPath(); ctx.roundRect(bx - BodyW/2, by - BodyH/4, BodyW, BodyH * 0.75, 6*z); ctx.fill();
-
-  // Shirt / tie visible center strip
-  ctx.fillStyle = '#e8e8ee';
-  ctx.beginPath(); ctx.roundRect(bx - 4*z, by - BodyH/4 + 4*z, 8*z, BodyH * 0.45, 2*z); ctx.fill();
-  // Tie
-  ctx.fillStyle = '#8a1020';
-  ctx.beginPath(); ctx.moveTo(bx - 2*z, by - BodyH/4 + 6*z); ctx.lineTo(bx + 2*z, by - BodyH/4 + 6*z);
-  ctx.lineTo(bx + 3*z, by - BodyH/4 + BodyH * 0.38); ctx.lineTo(bx - 3*z, by - BodyH/4 + BodyH * 0.38);
-  ctx.closePath(); ctx.fill();
-
-  // Lapels
-  ctx.fillStyle = suit2;
-  ctx.beginPath(); ctx.moveTo(bx - BodyW/2, by - BodyH/4); ctx.lineTo(bx - 4*z, by - BodyH/4 + 12*z);
-  ctx.lineTo(bx - 4*z, by - BodyH/4); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(bx + BodyW/2, by - BodyH/4); ctx.lineTo(bx + 4*z, by - BodyH/4 + 12*z);
-  ctx.lineTo(bx + 4*z, by - BodyH/4); ctx.closePath(); ctx.fill();
-
-  // 4. Arms
-  ctx.strokeStyle = '#d4a57a'; ctx.lineWidth = 7 * z; ctx.lineCap = 'round';
-  if (isWorking) {
-    // Both arms forward to keyboard
-    ctx.beginPath(); ctx.moveTo(bx - BodyW/2, by + 2*z); ctx.lineTo(bx - BodyW/2 - 10*z, by + 16*z); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(bx + BodyW/2, by + 2*z); ctx.lineTo(bx + BodyW/2 + 10*z, by + 16*z); ctx.stroke();
-  } else if (isApproval) {
-    // Arms slightly raised / open
-    ctx.beginPath(); ctx.moveTo(bx - BodyW/2, by);       ctx.lineTo(bx - BodyW/2 - 12*z, by - 8*z); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(bx + BodyW/2, by);       ctx.lineTo(bx + BodyW/2 + 12*z, by - 8*z); ctx.stroke();
-  } else {
-    // Relaxed at sides
-    ctx.beginPath(); ctx.moveTo(bx - BodyW/2, by + 2*z); ctx.lineTo(bx - BodyW/2 - 6*z, by + 14*z); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(bx + BodyW/2, by + 2*z); ctx.lineTo(bx + BodyW/2 + 6*z, by + 14*z); ctx.stroke();
-  }
-
-  // 5. Head
-  const hx = bx; const hy = by - BodyH/4 - HeadR - 2*z;
-  // Hair
-  ctx.fillStyle = '#2a1a10';
-  ctx.beginPath(); ctx.arc(hx, hy, HeadR, -Math.PI * 0.9, 0.1); ctx.fill();
-  // Skin
-  ctx.fillStyle = '#d4a57a';
-  ctx.beginPath(); ctx.arc(hx, hy, HeadR, 0, Math.PI * 2); ctx.fill();
-  // Hair top (overlay)
-  ctx.fillStyle = '#2a1a10';
-  ctx.beginPath(); ctx.arc(hx, hy, HeadR, -Math.PI * 1.05, -Math.PI * 0.05); ctx.fill();
-  // Eyes
-  ctx.fillStyle = '#1a1a2a';
-  ctx.beginPath(); ctx.arc(hx - 4*z, hy - 1*z, 2*z, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(hx + 4*z, hy - 1*z, 2*z, 0, Math.PI * 2); ctx.fill();
-  // Smile (idle) / focused (working)
-  ctx.strokeStyle = '#7a4a2a'; ctx.lineWidth = 1.5 * z;
-  if (isWorking) {
-    // Straight focused line
-    ctx.beginPath(); ctx.moveTo(hx - 4*z, hy + 5*z); ctx.lineTo(hx + 4*z, hy + 5*z); ctx.stroke();
-  } else {
-    // Smile
-    ctx.beginPath(); ctx.arc(hx, hy + 3*z, 4*z, 0.1, Math.PI - 0.1); ctx.stroke();
-  }
-
-  // 6. Identity halo ring
-  const haloY = hy - HeadR - 8*z;
-  const haloR = HeadR * 1.5;
-  const haloAlpha = isWorking || isApproval ? 0.85 + pulse * 0.15 : 0.45 + pulse * 0.1;
-  ctx.strokeStyle = haloCol;
-  ctx.lineWidth = 3 * z;
-  ctx.globalAlpha = haloAlpha;
-  ctx.beginPath(); ctx.ellipse(hx, haloY, haloR, haloR * 0.32, 0, 0, Math.PI * 2); ctx.stroke();
-  // Halo glow
-  ctx.strokeStyle = haloCol;
-  ctx.lineWidth = 8 * z;
-  ctx.globalAlpha = (isWorking || isApproval ? 0.22 : 0.08) * pulse;
-  ctx.beginPath(); ctx.ellipse(hx, haloY, haloR, haloR * 0.32, 0, 0, Math.PI * 2); ctx.stroke();
-  ctx.globalAlpha = 1;
-
-  // 7. Blocked / failed indicator
-  if (isBlocked) {
-    ctx.fillStyle = '#ef4444';
-    ctx.font = `bold ${14 * z}px Inter,sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('⚠', hx, haloY - 12*z);
+    ctx.fillStyle='rgba(255,255,255,0.88)';
+    ctx.fillText(info.label, lx, ly);
   }
 }
 
-/* ── Deliverables wall ───────────────────────────────────────────── */
-function drawDeliverablesWall(ctx, deliverables, cam) {
-  const items = (deliverables || []).slice(-4);
-  items.forEach((d, i) => {
-    const gx = 12 + Math.floor(i / 2) * 0.5;
-    const gy = 8 + (i % 2) * 0.5;
-    const { sx, sy } = worldToScreen(gx, gy, cam);
-    const tw = TILE_W * cam.zoom;
-    const th = TILE_H * cam.zoom;
-    drawDeliverablePin(ctx, sx + tw/2, sy + th/4 - 20 * cam.zoom, d.title || d.filename, cam);
+/* ────────────────────────────── Deliverables ── */
+function drawDeliverables(ctx, items, cam) {
+  (items||[]).slice(-4).forEach((d,i)=>{
+    const gx=15, gy=2+i*0.4;
+    const tw=TILE_W*cam.zoom, th=TILE_H*cam.zoom;
+    const {sx,sy}=worldToScreen(gx,gy,cam);
+    const cx=sx+tw*0.5, cy=sy-20*cam.zoom-i*18*cam.zoom;
+    const w=68*cam.zoom, h=40*cam.zoom;
+    ctx.fillStyle='rgba(255,252,230,0.93)'; ctx.strokeStyle='#c2a040'; ctx.lineWidth=1.5*cam.zoom;
+    ctx.shadowColor='rgba(0,0,0,0.15)'; ctx.shadowBlur=4*cam.zoom;
+    ctx.beginPath(); ctx.roundRect(cx-w/2,cy-h,w,h,4*cam.zoom); ctx.fill(); ctx.stroke();
+    ctx.shadowBlur=0;
+    ctx.fillStyle='#e04040'; ctx.beginPath(); ctx.arc(cx,cy-h,4*cam.zoom,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#4a2800'; ctx.font=`600 ${7.5*cam.zoom}px Inter,sans-serif`;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText((d.title||d.filename||'Output').slice(0,12), cx, cy-h/2+2*cam.zoom);
   });
 }
 
-/* ── Approval card overlay ───────────────────────────────────────── */
-function drawApprovalOverlay(ctx, approvals, cam) {
-  if (!approvals || approvals.length === 0) return;
-  const { sx, sy } = worldToScreen(2, 8, cam);
-  const tw = TILE_W * cam.zoom;
-  const th = TILE_H * cam.zoom;
-  drawApprovalCard(ctx, sx + tw/2, sy + th/2, cam);
+/* ────────────────────────────── Approval card ── */
+function drawApprovalCard(ctx, approvals, cam) {
+  if (!approvals?.length) return;
+  const {sx,sy}=worldToScreen(12,5,cam);
+  const tw=TILE_W*cam.zoom, th=TILE_H*cam.zoom;
+  const cx=sx+tw*0.5, cy=sy-16*cam.zoom;
+  const w=70*cam.zoom, h=44*cam.zoom;
+  const pulse=0.75+0.25*Math.abs(Math.sin(Date.now()*0.003));
+  ctx.fillStyle=`rgba(245,158,11,${0.15*pulse})`; // ambient glow
+  ctx.beginPath(); ctx.ellipse(cx,cy-h/2,w*0.9,h*0.7,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='rgba(255,245,220,0.96)'; ctx.strokeStyle='#f59e0b'; ctx.lineWidth=2*cam.zoom;
+  ctx.beginPath(); ctx.roundRect(cx-w/2,cy-h,w,h,5*cam.zoom); ctx.fill(); ctx.stroke();
+  ctx.fillStyle='#92400e'; ctx.font=`700 ${9*cam.zoom}px Inter,sans-serif`;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText('⏳ NEEDS APPROVAL', cx, cy-h*0.65);
+  ctx.fillStyle='#1c1800'; ctx.font=`${7.5*cam.zoom}px Inter,sans-serif`;
+  const label=(approvals[0]?.article||approvals[0]?.title||'WF-2026-001').slice(0,16);
+  ctx.fillText(label, cx, cy-h*0.3);
 }
 
-/* ── Zone boundary walls ─────────────────────────────────────────── */
-// Simplified: draw walls on zone borders only
-const WALL_LEFT_ROWS  = new Set(['0,0','1,0','2,0','0,1','1,1','2,1','4,8','4,9','3,8','3,9']);
-const WALL_RIGHT_COLS = new Set(['4,0','4,1','10,0','10,1','14,2','14,3','20,5','20,6']);
+/* ────────────────────────────── Character ── */
+const ROLE_SUIT = {
+  'sgc-director':'#1e3a6e','ssg-brand-lead':'#1a5070','ssg-classes':'#3d2a7a',
+  'ssg-church-restoration':'#2d4a20','swt-brand-lead':'#0a4060','shi-brand-lead':'#4a2070',
+  'picture-framing-brand-lead':'#601a90','web-builder':'#1a5045','content-seo':'#5a4010',
+  'qa-controller':'#6a1515',
+  'ssg-classes-keyword-research':'#1a3568','ssg-classes-content-strategist':'#3a2078',
+  'ssg-classes-blog-writer':'#1e2870','ssg-classes-hero-image':'#4a1a7a',
+  'ssg-classes-seo-qa':'#5a3800','ssg-classes-editorial-qa':'#5a3000',
+  'ssg-classes-blog-publisher':'#0a4020','ssg-classes-reporting':'#2a3040',
+  'pfwks-seo-creator':'#502a70','pfwks-hero-generator':'#6a1850',
+  'pfwks-fb-poster':'#0a3080','pfwks-ig-poster':'#6a1240',
+  'pfwks-pin-poster':'#6a0c10','pfwks-video-producer':'#3a1878',
+};
 
-/* ── Main render entry ───────────────────────────────────────────── */
+function drawAgent(ctx, cx, cy, agent, cam, t) {
+  const z=cam.zoom;
+  const raw=(agent.status||agent.current_status||'idle');
+  const status=raw.toLowerCase().replace(' ','_');
+  const halo=STATUS_RING[raw]||STATUS_RING[status]||'#64748b';
+  const glow=STATUS_GLOW[raw]||STATUS_GLOW[status];
+  const suit=ROLE_SUIT[agent.id]||'#2a3a5a';
+
+  const isWorking =status==='working'||raw==='WORKING';
+  const isApproval=status==='waiting_approval'||raw==='NEEDS_APPROVAL';
+  const isBlocked =status==='blocked'||status==='failed'||raw==='BLOCKED'||raw==='FAILED';
+  const isWalking =agent._walking;
+
+  // Animation timing
+  const pulse=Math.sin(t*2.8)*0.5+0.5;
+  const bob  =(isWalking?Math.sin(t*7)*3.5:Math.sin(t*1.1)*1.2)*z;
+  const lean =(isWorking?-3.5:0)*z;
+
+  // Scale — 30% bigger than Phase 2
+  const BW=26*z, BH=52*z, HR=13*z, LH=20*z;
+  const bx=cx+lean, by=cy+bob;
+
+  // 1. Aura glow
+  if(glow){
+    const ar=(isWorking||isApproval?44:32)*z*(isWorking||isApproval?1+pulse*0.1:1);
+    const gr=ctx.createRadialGradient(bx,by,0,bx,by,ar);
+    gr.addColorStop(0,glow); gr.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=gr; ctx.beginPath(); ctx.ellipse(bx,by,ar,ar*0.55,0,0,Math.PI*2); ctx.fill();
+  }
+
+  // 2. Legs
+  const ls=isWalking?Math.sin(t*7)*6*z:0;
+  const lgColor=dk(suit,-20);
+  ctx.fillStyle=lgColor;
+  ctx.beginPath(); ctx.roundRect(bx-BW/2+2*z,by+BH/2,BW/2-2*z,LH-ls,3*z); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(bx+2*z,by+BH/2,BW/2-2*z,LH+ls,3*z); ctx.fill();
+  // shoes
+  ctx.fillStyle='#1a1a1a';
+  ctx.beginPath(); ctx.roundRect(bx-BW/2+1*z,by+BH/2+LH-ls-4*z,BW/2-0*z,5*z,2*z); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(bx+2*z,by+BH/2+LH+ls-4*z,BW/2-0*z,5*z,2*z); ctx.fill();
+
+  // 3. Body — jacket
+  ctx.fillStyle=suit;
+  ctx.beginPath(); ctx.roundRect(bx-BW/2,by-BH/4,BW,BH*0.75,6*z); ctx.fill();
+  // shirt strip
+  ctx.fillStyle='#eaeaee';
+  ctx.beginPath(); ctx.roundRect(bx-3.5*z,by-BH/4+4*z,7*z,BH*0.44,2*z); ctx.fill();
+  // tie
+  ctx.fillStyle='#7a1020';
+  ctx.beginPath(); ctx.moveTo(bx-2*z,by-BH/4+5*z); ctx.lineTo(bx+2*z,by-BH/4+5*z);
+  ctx.lineTo(bx+2.5*z,by-BH/4+BH*0.36); ctx.lineTo(bx-2.5*z,by-BH/4+BH*0.36);
+  ctx.closePath(); ctx.fill();
+  // lapels
+  ctx.fillStyle=dk(suit,15);
+  ctx.beginPath(); ctx.moveTo(bx-BW/2,by-BH/4); ctx.lineTo(bx-3.5*z,by-BH/4+11*z);
+  ctx.lineTo(bx-3.5*z,by-BH/4); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(bx+BW/2,by-BH/4); ctx.lineTo(bx+3.5*z,by-BH/4+11*z);
+  ctx.lineTo(bx+3.5*z,by-BH/4); ctx.closePath(); ctx.fill();
+
+  // 4. Arms
+  ctx.strokeStyle='#c8965a'; ctx.lineWidth=7*z; ctx.lineCap='round';
+  if(isWorking){
+    ctx.beginPath(); ctx.moveTo(bx-BW/2,by+2*z); ctx.lineTo(bx-BW/2-10*z,by+16*z); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx+BW/2,by+2*z); ctx.lineTo(bx+BW/2+10*z,by+16*z); ctx.stroke();
+  } else if(isApproval){
+    ctx.beginPath(); ctx.moveTo(bx-BW/2,by); ctx.lineTo(bx-BW/2-11*z,by-7*z); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx+BW/2,by); ctx.lineTo(bx+BW/2+11*z,by-7*z); ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.moveTo(bx-BW/2,by+2*z); ctx.lineTo(bx-BW/2-5*z,by+13*z); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx+BW/2,by+2*z); ctx.lineTo(bx+BW/2+5*z,by+13*z); ctx.stroke();
+  }
+
+  // 5. Head
+  const hx=bx, hy=by-BH/4-HR-1*z;
+  ctx.fillStyle='#2a1a0a'; ctx.beginPath(); ctx.arc(hx,hy,HR,-Math.PI*0.95,0.05); ctx.fill();
+  ctx.fillStyle='#d4a070'; ctx.beginPath(); ctx.arc(hx,hy,HR,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#2a1a0a'; ctx.beginPath(); ctx.arc(hx,hy,HR,-Math.PI*1.05,-Math.PI*0.0); ctx.fill();
+  // eyes
+  ctx.fillStyle='#1a1a2a';
+  ctx.beginPath(); ctx.arc(hx-4*z,hy-0.5*z,1.8*z,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(hx+4*z,hy-0.5*z,1.8*z,0,Math.PI*2); ctx.fill();
+  // expression
+  ctx.strokeStyle='#7a4a28'; ctx.lineWidth=1.5*z;
+  if(isWorking){ ctx.beginPath(); ctx.moveTo(hx-3.5*z,hy+5*z); ctx.lineTo(hx+3.5*z,hy+5*z); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.arc(hx,hy+3*z,3.5*z,0.15,Math.PI-0.15); ctx.stroke(); }
+
+  // 6. Identity halo — floating ellipse ring
+  const haloY=hy-HR-7*z, haloRx=HR*1.55, haloAlpha=isWorking||isApproval?0.9+pulse*0.1:0.5+pulse*0.08;
+  ctx.strokeStyle=halo; ctx.lineWidth=3.5*z;
+  ctx.globalAlpha=haloAlpha;
+  ctx.beginPath(); ctx.ellipse(hx,haloY,haloRx,haloRx*0.30,0,0,Math.PI*2); ctx.stroke();
+  // outer glow pass
+  ctx.lineWidth=9*z; ctx.globalAlpha=(isWorking||isApproval?0.25:0.07)*pulse;
+  ctx.beginPath(); ctx.ellipse(hx,haloY,haloRx,haloRx*0.30,0,0,Math.PI*2); ctx.stroke();
+  ctx.globalAlpha=1;
+
+  // 7. Status icon above halo
+  if(isBlocked){
+    ctx.fillStyle='#ef4444'; ctx.font=`bold ${13*z}px Inter,sans-serif`;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('⚠',hx,haloY-11*z);
+  }
+  if(isApproval){
+    ctx.fillStyle='#f59e0b'; ctx.font=`bold ${11*z}px Inter,sans-serif`;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('⏳',hx,haloY-11*z);
+  }
+  if(isWorking){
+    // small animated pulse dot
+    ctx.fillStyle=`rgba(34,197,94,${0.6+pulse*0.4})`;
+    ctx.beginPath(); ctx.arc(hx+haloRx+3*z,haloY,3.5*z,0,Math.PI*2); ctx.fill();
+  }
+}
+
+/* ────────────────────────────── Main render ── */
 export function renderWorld(canvas, agents, deliverables, approvals, cam, t) {
-  const ctx = canvas.getContext('2d');
-  const W = canvas.width / (window.devicePixelRatio || 1);
-  const H = canvas.height / (window.devicePixelRatio || 1);
+  const ctx=canvas.getContext('2d');
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  const W=canvas.width/dpr, H=canvas.height/dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
 
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawBackground(ctx,W,H);
 
-  // Sky / city background (warm, not black)
-  drawBackground(ctx, canvas.width, canvas.height, cam);
-
-  const tw = TILE_W * cam.zoom;
-  const th = TILE_H * cam.zoom;
-
-  // PASS 1: Floors + rug zone tints (back-to-front)
-  for (let gy = 0; gy < GRID_H; gy++) {
-    for (let gx = 0; gx < 24; gx++) {
-      const row = GRID[gy];
-      if (!row || !row[gx] || row[gx] === '_') continue;
-      drawFloorTile(ctx, gx, gy, cam);
-      const zone = getZone(gx, gy);
-      const zs = ZONE_STYLE[zone];
-      if (zs?.rug) {
-        // Draw rug on specific center tiles of each zone
-        if ((gx === 6 || gx === 7) && (gy === 0 || gy === 1)) drawRug(ctx, gx, gy, cam, zs.rug);
-        if ((gx === 11 || gx === 12) && gy === 1) drawRug(ctx, gx, gy, cam, zs.rug);
-        if (gx === 9 && gy === 4) drawRug(ctx, gx, gy, cam, zs.rug);
-        if (gx === 10 && gy === 5) drawRug(ctx, gx, gy, cam, zs.rug);
-      }
+  // PASS 1 — floors (back-to-front: lower gy first for iso painter)
+  for(let gy=0;gy<GRID_H;gy++)
+    for(let gx=0;gx<GRID_W;gx++){
+      if(!GRID[gy]?.[gx]) continue;
+      drawTile(ctx,gx,gy,cam);
     }
-  }
 
-  // PASS 2: Furniture (desks, chairs, plants, lights)
-  const FURN_BY_ROW = {};
-  for (const [gx, gy, type, params] of FURNITURE_MAP) {
-    if (!FURN_BY_ROW[gy]) FURN_BY_ROW[gy] = [];
-    FURN_BY_ROW[gy].push({ gx, gy, type, params });
-  }
-  const rows = Object.keys(FURN_BY_ROW).map(Number).sort((a, b) => a - b);
-  for (const gy of rows) {
-    for (const f of FURN_BY_ROW[gy]) {
-      drawFurnitureItem(ctx, f.gx, f.gy, f.type, f.params, cam);
-    }
-  }
+  // PASS 2 — furniture (sorted by gy for overlap correctness)
+  const byRow={};
+  for(const [gx,gy,...rest] of FMAP){ (byRow[gy]||(byRow[gy]=[])).push([gx,gy,...rest]); }
+  for(const gy of Object.keys(byRow).map(Number).sort((a,b)=>a-b))
+    for(const [gx,gy2,type,params] of byRow[gy]) drawFurnitureItem(ctx,gx,gy2,type,params||{},cam);
 
-  // PASS 3: Glass partitions between zones
-  const GLASS_TILES = [[4,0],[4,1],[4,2],[10,0],[10,1],[14,5],[14,6]];
-  for (const [gx, gy] of GLASS_TILES) {
-    const { sx, sy } = worldToScreen(gx, gy, cam);
-    drawGlassPartition(ctx, sx, sy, tw, th, cam);
-  }
+  // PASS 3 — zone labels (always visible)
+  drawZoneLabels(ctx,cam);
 
-  // PASS 4: City windows on outer edge tiles
-  const WINDOW_TILES = [[0,0],[0,1],[0,2],[3,2],[3,3]];
-  for (const [gx, gy] of WINDOW_TILES) {
-    const { sx, sy } = worldToScreen(gx, gy, cam);
-    drawWindow(ctx, sx, sy, tw, th, cam, 'right');
-  }
+  // PASS 4 — approval card
+  drawApprovalCard(ctx,approvals,cam);
 
-  // PASS 5: Deliverables wall cards
-  drawDeliverablesWall(ctx, deliverables, cam);
+  // PASS 5 — deliverables pins
+  drawDeliverables(ctx,deliverables,cam);
 
-  // PASS 6: Approval card (when approval pending)
-  drawApprovalOverlay(ctx, approvals, cam);
+  // PASS 6 — agents (painter order)
+  const sorted=[...agents].filter(a=>a._gy!=null)
+    .sort((a,b)=>(a._gy+a._gx*0.01)-(b._gy+b._gx*0.01));
 
-  // PASS 7: Characters (painter order: lowest gy+gx first = furthest back)
-  const sortedAgents = [...agents]
-    .filter(a => a._gy !== undefined)
-    .sort((a, b) => (a._gy + a._gx * 0.01) - (b._gy + b._gx * 0.01));
-
-  for (const agent of sortedAgents) {
-    // Global view: skip idle pipeline workers (show as station glow instead)
-    if (cam.zoom < 0.65 && agent._isWorker && agent.status === 'idle' && !agent._walking) continue;
-
-    const { sx: acx, sy: acy } = charScreenPos(agent._gx, agent._gy, cam);
-    // Clip to canvas
-    if (acx < -80*cam.zoom || acx > canvas.width/(window.devicePixelRatio||1) + 80*cam.zoom) continue;
-    if (acy < -120*cam.zoom || acy > canvas.height/(window.devicePixelRatio||1) + 60*cam.zoom) continue;
-    drawCharacter(ctx, acx, acy, agent, cam, t);
+  for(const agent of sorted){
+    // Global view: hide idle workers (only show primary agents + active workers)
+    if(cam.zoom<0.65&&agent._isWorker&&
+       (agent.status==='idle'||agent.status==='IDLE')&&!agent._walking) continue;
+    const {sx:acx,sy:acy}=charScreenPos(agent._gx,agent._gy,cam);
+    if(acx<-80*cam.zoom||acx>W+80*cam.zoom) continue;
+    if(acy<-140*cam.zoom||acy>H+60*cam.zoom) continue;
+    drawAgent(ctx,acx,acy,agent,cam,t);
   }
 }
