@@ -126,24 +126,26 @@ function drawBackWall(ctx,gx,gy,cam,zone){
 }
 
 /* ── Windows (back-left wall of outer tiles) ────────────────────── */
-function drawWindow(ctx,gx,gy,cam){
-  const tw=TILE_W*cam.zoom,th=TILE_H*cam.zoom,wh=WALL_H*cam.zoom;
-  const {sx,sy}=worldToScreen(gx,gy,cam);
+function drawWindow(ctx, sx, sy, tw, th, cam) {
+  const z = cam.zoom, wh = WALL_H * z;
+  if (!isFinite(sx) || !isFinite(sy) || !isFinite(wh) || wh <= 0) return;
   // City sky through window
-  const g=ctx.createLinearGradient(sx,sy-wh,sx+tw/2,sy);
-  g.addColorStop(0,'rgba(180,210,255,0.85)'); g.addColorStop(1,'rgba(200,225,255,0.5)');
-  ctx.fillStyle=g; ctx.globalAlpha=0.9;
-  ctx.beginPath(); ctx.moveTo(sx+tw*0.1,sy+th/2-wh*0.9); ctx.lineTo(sx+tw/2,sy-wh*0.9);
-  ctx.lineTo(sx+tw/2,sy-wh*0.1); ctx.lineTo(sx+tw*0.1,sy+th/2-wh*0.1); ctx.closePath(); ctx.fill(); ctx.globalAlpha=1;
-  // Frame grid
-  ctx.strokeStyle='rgba(180,190,200,0.7)'; ctx.lineWidth=1.5*cam.zoom;
-  const mx=sx+tw*0.1+(sx+tw/2-sx*0.1)/2, my=(sy+th/2-wh*0.9+sy-wh*0.1)/2;
-  ctx.beginPath(); ctx.moveTo(sx+tw*0.1,my); ctx.lineTo(sx+tw/2,my); ctx.stroke();
-  // City silhouette behind glass
-  ctx.fillStyle='rgba(100,130,180,0.3)';
-  for(let i=0;i<4;i++){
-    const bx=sx+tw*(0.12+i*0.1); const bh=(12+i%2*8)*cam.zoom;
-    ctx.fillRect(bx,sy-wh*0.85,5*cam.zoom,bh);
+  const g = ctx.createLinearGradient(sx, sy - wh, sx + tw/2, sy);
+  g.addColorStop(0, 'rgba(180,210,255,0.85)'); g.addColorStop(1, 'rgba(200,225,255,0.5)');
+  ctx.fillStyle = g; ctx.globalAlpha = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(sx + tw*0.1, sy + th/2 - wh*0.9); ctx.lineTo(sx + tw/2, sy - wh*0.9);
+  ctx.lineTo(sx + tw/2,   sy - wh*0.1);          ctx.lineTo(sx + tw*0.1, sy + th/2 - wh*0.1);
+  ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+  // Frame mid-rail
+  ctx.strokeStyle = 'rgba(180,190,200,0.7)'; ctx.lineWidth = 1.5 * z;
+  const my = sy + th/2 - wh * 0.5;
+  ctx.beginPath(); ctx.moveTo(sx + tw*0.1, my); ctx.lineTo(sx + tw/2, my); ctx.stroke();
+  // City silhouette
+  ctx.fillStyle = 'rgba(100,130,180,0.3)';
+  for (let i = 0; i < 4; i++) {
+    const bx = sx + tw * (0.12 + i * 0.1), bh = (12 + i%2*8) * z;
+    ctx.fillRect(bx, sy - wh*0.85, 5*z, bh);
   }
 }
 
@@ -404,6 +406,8 @@ const FMAP=[
 function drawFurnitureItem(ctx,gx,gy,type,params,cam){
   const tw=TILE_W*cam.zoom,th=TILE_H*cam.zoom;
   const {sx,sy}=worldToScreen(gx,gy,cam);
+  // Guard: skip items with non-finite coordinates (would crash gradient/ellipse calls)
+  if(!isFinite(sx)||!isFinite(sy)||!isFinite(tw)||!isFinite(th)) return;
   switch(type){
     case 'desk':      drawDesk(ctx,sx,sy,tw,th,cam,params.col||C.desk_walnut,params.s); break;
     case 'laptop':    drawLaptop(ctx,sx,sy,tw,th,cam); break;
@@ -627,8 +631,11 @@ function drawBackground(ctx,W,H){
 }
 
 /* ── Main render ─────────────────────────────────────────────────── */
-export function renderWorld(canvas,agents,deliverables,approvals,cam,t){
-  const ctx=canvas.getContext('2d');
+export function renderWorld(canvas, agents, deliverables, approvals, cam, t) {
+  // Guard: never render with invalid camera — NaN/Infinity kills gradients
+  if (!cam || !isFinite(cam.x) || !isFinite(cam.y) || !isFinite(cam.zoom) || cam.zoom <= 0) return;
+
+  const ctx = canvas.getContext('2d');
   const dpr=Math.min(window.devicePixelRatio||1,2);
   const W=canvas.width/dpr,H=canvas.height/dpr;
   ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -661,11 +668,22 @@ export function renderWorld(canvas,agents,deliverables,approvals,cam,t){
   // PASS 3 — workflow arrows on floor
   if(cam.zoom>0.5) drawWorkflowArrows(ctx,cam,t);
 
-  // PASS 4 — furniture (painter sorted by gy)
-  const byRow={};
-  for(const [gx,gy,...rest] of FMAP){ (byRow[gy]||(byRow[gy]=[])).push([gx,gy,...rest]); }
-  for(const gy of Object.keys(byRow).map(Number).sort((a,b)=>a-b))
-    for(const [gx,gy2,type,params] of byRow[gy]) drawFurnitureItem(ctx,gx,gy2,type,params||{},cam);
+  // PASS 4 — furniture (sorted by gy for painter overlap)
+  const byRow = {};
+  for (const item of FMAP) {
+    const gy = item[1];
+    (byRow[gy] || (byRow[gy] = [])).push(item);
+  }
+  for (const gy of Object.keys(byRow).map(Number).sort((a, b) => a - b)) {
+    for (const [gx, gy2, type, params] of byRow[gy]) {
+      try {
+        drawFurnitureItem(ctx, gx, gy2, type, params || {}, cam);
+      } catch (e) {
+        // Never let a single furniture item crash the whole render pass
+        if (typeof __DEV__ !== 'undefined') console.warn('furniture err', type, gx, gy2, e.message);
+      }
+    }
+  }
 
   // PASS 5 — zone labels
   drawZoneLabels(ctx,cam);
@@ -674,14 +692,26 @@ export function renderWorld(canvas,agents,deliverables,approvals,cam,t){
   drawApprovalCard(ctx,approvals,cam,t);
   drawDeliverables(ctx,deliverables,cam);
 
-  // PASS 7 — agents (painter sorted)
-  const sorted=[...agents].filter(a=>a._gy!=null)
-    .sort((a,b)=>(a._gy+a._gx*0.01)-(b._gy+b._gx*0.01));
-  for(const agent of sorted){
-    if(cam.zoom<0.65&&agent._isWorker&&
-       (agent.status==='idle'||agent.status==='IDLE')&&!agent._walking) continue;
-    const {sx:acx,sy:acy}=charScreenPos(agent._gx,agent._gy,cam);
-    if(acx<-80*cam.zoom||acx>W+80*cam.zoom||acy<-140*cam.zoom||acy>H+60*cam.zoom) continue;
-    drawAgent(ctx,acx,acy,agent,cam,t);
+  // PASS 7 — agents (painter sorted by iso depth)
+  const sorted = [...agents]
+    .filter(a => a._gy != null && a._gx != null)
+    .sort((a, b) => (a._gy + a._gx * 0.01) - (b._gy + b._gx * 0.01));
+
+  for (const agent of sorted) {
+    if (cam.zoom < 0.65 && agent._isWorker &&
+        (agent.status === 'idle' || agent.status === 'IDLE') && !agent._walking) continue;
+    const { sx: acx, sy: acy } = charScreenPos(agent._gx, agent._gy, cam);
+    if (!isFinite(acx) || !isFinite(acy)) continue;
+    if (acx < -80 * cam.zoom || acx > W + 80 * cam.zoom) continue;
+    if (acy < -140 * cam.zoom || acy > H + 60 * cam.zoom) continue;
+    try {
+      drawAgent(ctx, acx, acy, agent, cam, t);
+    } catch (e) {
+      // Fallback: draw a simple colored dot so the agent never disappears
+      ctx.fillStyle = agent.color || '#4f46e5';
+      ctx.globalAlpha = 0.8;
+      ctx.beginPath(); ctx.arc(acx, acy, 10 * cam.zoom, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
   }
-}
+} // end renderWorld

@@ -198,7 +198,6 @@ export default function SimCanvas({ data, onSelectAgent, cam, setCam }) {
         if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
           canvas.width = w * dpr; canvas.height = h * dpr;
           canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
-          ctx => ctx.scale(dpr, dpr);
         }
         const ctx = canvas.getContext('2d');
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
