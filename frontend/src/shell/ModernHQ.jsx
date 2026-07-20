@@ -24,7 +24,7 @@ export default function ModernHQ() {
   const data = useHQData();
   const {
     agents, tasks, activity, approvals, metrics, automation,
-    companies, aiTasks, cronHealth, dbAvailable, apiOnline,
+    companies, aiTasks, cronHealth, outputs, usage, tasksByDay, dbAvailable, apiOnline,
     lastPoll, isLoading, refresh, summary,
   } = data;
 
@@ -118,6 +118,8 @@ export default function ModernHQ() {
               activity={activity}
               metrics={metrics}
               summary={{ ...summary, total: filteredAgents.length }}
+              outputs={outputs}
+              tasksByDay={tasksByDay}
               apiOnline={apiOnline}
               dbAvailable={dbAvailable}
               lastPoll={lastPoll}
@@ -154,6 +156,7 @@ export default function ModernHQ() {
               automation={automation}
               tasks={tasks}
               agents={filteredAgents}
+              usage={usage}
             />
           )}
           {section === 'automations' && (

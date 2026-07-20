@@ -5,10 +5,12 @@ import ConnectionStatus from '../components/ConnectionStatus.jsx';
 import ActivityEvent from '../components/ActivityEvent.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import VisualHQ from '../visual/VisualHQ.jsx';
+import RecentDeliverables from '../visual/RecentDeliverables.jsx';
+import TasksByDay from '../visual/TasksByDay.jsx';
 import { relTime, fmtNumber } from '../lib/format.js';
 
 export default function OverviewView({
-  agents, tasks, activity, metrics, summary,
+  agents, tasks, activity, metrics, summary, outputs, tasksByDay,
   apiOnline, dbAvailable, lastPoll, refresh, companyFilter,
   onSelectAgent,
 }) {
@@ -91,6 +93,14 @@ export default function OverviewView({
             </div>
           )}
         </section>
+
+        {/* Recent Deliverables — real outputs from filesystem */}
+        {outputs && outputs.length > 0 && <RecentDeliverables outputs={outputs} />}
+
+        {/* Tasks by day — real activity from kanban.db */}
+        {tasksByDay && tasksByDay.by_day && Object.keys(tasksByDay.by_day).length > 0 && (
+          <TasksByDay data={tasksByDay} />
+        )}
 
         {/* Recent activity */}
         <section className="card">

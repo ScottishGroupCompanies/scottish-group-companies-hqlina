@@ -36,6 +36,11 @@ export const Api = {
   aiTasks:         () => safeGet('/ai-tasks'),
   companies:       () => safeGet('/companies'),
   metrics:         () => safeGet('/metrics'),
+  outputs:         (q = {}) => safeGet(`/outputs?${new URLSearchParams(q).toString()}`),
+  outputsForTask:  (id) => safeGet(`/outputs/by-task/${encodeURIComponent(id)}`),
+  tasksByDay:      (days = 14) => safeGet(`/tasks/by-day?days=${days}`),
+  usageReal:       (days = 7) => safeGet(`/usage/real?days=${days}`),
+  hqSnapshot:      () => safeGet('/hq/snapshot'),
 };
 
 /**
@@ -74,5 +79,15 @@ export async function createTask(payload) {
     return { ok: true, task: json };
   } catch (e) {
     return { ok: false, reason: e.message, detail: 'Network error calling backend' };
+  }
+}
+
+export async function getOutputsForTask(taskId) {
+  try {
+    const res = await fetch(`/api/outputs/by-task/${encodeURIComponent(taskId)}`);
+    if (!res.ok) return { outputs: [], task: null };
+    return await res.json();
+  } catch (e) {
+    return { outputs: [], task: null };
   }
 }

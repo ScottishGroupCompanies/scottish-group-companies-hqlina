@@ -11,7 +11,7 @@ import { fmtNumber } from '../lib/format.js';
  * active model. Token counts and cost figures are not exposed by the
  * canonical backend, so we say so honestly.
  */
-export default function ModelsView({ aiTasks, automation, tasks, agents }) {
+export default function ModelsView({ aiTasks, automation, tasks, agents, usage }) {
   const modelsFromCron = useMemo(() => {
     const crons = automation?.crons || [];
     const seen = new Map();
@@ -57,7 +57,8 @@ export default function ModelsView({ aiTasks, automation, tasks, agents }) {
         <div>
           <h2>Models &amp; usage</h2>
           <div style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-sm)', marginTop: 4 }}>
-            Real configured models. Token and cost data are not exposed by the canonical backend.
+            Real usage data parsed from <code style={{ fontSize: 11 }}>~/.hermes/logs/agent.log</code>.
+            Token counts are real; cost figures require a billing endpoint.
           </div>
         </div>
       </header>
@@ -75,25 +76,37 @@ export default function ModelsView({ aiTasks, automation, tasks, agents }) {
         </section>
       )}
 
-      {/* Charts row */}
+      {/* Charts row — show real token data from agent.log when available */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--sp-4)' }}>
         <section className="card">
           <h3 style={{ margin: '0 0 12px 0', fontFamily: 'var(--font-display)', fontSize: 'var(--fs-lg)' }}>
-            Cost by day
+            API calls by day
           </h3>
-          <ChartUnavailable />
-        </section>
-        <section className="card">
-          <h3 style={{ margin: '0 0 12px 0', fontFamily: 'var(--font-display)', fontSize: 'var(--fs-lg)' }}>
-            Cost by model
-          </h3>
-          <ChartUnavailable />
+          {usage && usage.by_day && usage.by_day.length > 0 ? (
+            <CallsByDay data={usage.by_day} />
+          ) : (
+            <ChartUnavailable />
+          )}
         </section>
         <section className="card">
           <h3 style={{ margin: '0 0 12px 0', fontFamily: 'var(--font-display)', fontSize: 'var(--fs-lg)' }}>
             Tokens by model
           </h3>
-          <ChartUnavailable />
+          {usage && usage.by_model && usage.by_model.length > 0 ? (
+            <TokensByModel data={usage.by_model} />
+          ) : (
+            <ChartUnavailable />
+          )}
+        </section>
+        <section className="card" style={{ gridColumn: '1 / -1' }}>
+          <h3 style={{ margin: '0 0 12px 0', fontFamily: 'var(--font-display)', fontSize: 'var(--fs-lg)' }}>
+            Real token usage (last {usage?.window_days || 7} days · from agent.log)
+          </h3>
+          {usage && usage.by_model && usage.by_model.length > 0 ? (
+            <UsageTable data={usage.by_model} total={usage.total} />
+          ) : (
+            <ChartUnavailable />
+          )}
         </section>
         <section className="card">
           <h3 style={{ margin: '0 0 12px 0', fontFamily: 'var(--font-display)', fontSize: 'var(--fs-lg)' }}>
@@ -180,6 +193,99 @@ function ChartUnavailable() {
       <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-faint)' }}>
         Wire a token-billing endpoint to enable charts.
       </div>
+    </div>
+  );
+}
+
+function fmtTokens(n) {
+  if (n >= 1_000_000) return (n / 1_000_000).toFixed(2) + 'M';
+  if (n >= 1_000) return (n / 1_000).toFixed(1) + 'k';
+  return String(n);
+}
+
+function CallsByDay({ data }) {
+  if (!data || data.length === 0) return <ChartUnavailable />;
+  const max = Math.max(...data.map(d => d.calls), 1);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8 }}>
+      {data.slice(0, 14).map(d => (
+        <div key={d.date} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 'var(--fs-xs)' }}>
+          <span style={{ width: 78, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{d.date}</span>
+          <div style={{ flex: 1, height: 18, background: 'var(--bg-subtle)', borderRadius: 4, overflow: 'hidden' }}>
+            <div style={{
+              height: '100%', width: `${(d.calls / max) * 100}%`,
+              background: 'linear-gradient(90deg, var(--accent) 0%, #818cf8 100%)',
+              transition: 'width 0.3s',
+            }} />
+          </div>
+          <span style={{ minWidth: 56, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{d.calls} calls</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TokensByModel({ data }) {
+  if (!data || data.length === 0) return <ChartUnavailable />;
+  const totalIn = data.reduce((s, m) => s + (m.in || 0), 0) || 1;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 8 }}>
+      {data.map(m => (
+        <div key={m.key} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 'var(--fs-xs)' }}>
+          <span style={{ width: 220, fontFamily: 'var(--font-mono)', color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.key}>{m.key}</span>
+          <div style={{ flex: 1, height: 18, background: 'var(--bg-subtle)', borderRadius: 4, overflow: 'hidden' }}>
+            <div style={{
+              height: '100%', width: `${((m.in || 0) / totalIn) * 100}%`,
+              background: 'linear-gradient(90deg, #10b981 0%, #34d399 100%)',
+            }} />
+          </div>
+          <span style={{ minWidth: 80, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtTokens(m.in || 0)} in</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function UsageTable({ data, total }) {
+  if (!data || data.length === 0) return <ChartUnavailable />;
+  return (
+    <div style={{ padding: 0, overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-sm)' }}>
+        <thead>
+          <tr style={{ background: 'var(--bg-subtle)' }}>
+            <th style={{ textAlign: 'left', padding: '8px 12px', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.04em' }}>Model</th>
+            <th style={{ textAlign: 'right', padding: '8px 12px', fontSize: 11, color: 'var(--text-muted)' }}>Calls</th>
+            <th style={{ textAlign: 'right', padding: '8px 12px', fontSize: 11, color: 'var(--text-muted)' }}>Input</th>
+            <th style={{ textAlign: 'right', padding: '8px 12px', fontSize: 11, color: 'var(--text-muted)' }}>Output</th>
+            <th style={{ textAlign: 'right', padding: '8px 12px', fontSize: 11, color: 'var(--text-muted)' }}>Cache hit</th>
+            <th style={{ textAlign: 'right', padding: '8px 12px', fontSize: 11, color: 'var(--text-muted)' }}>Cache%</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.map(m => (
+            <tr key={m.key} style={{ borderTop: '1px solid var(--border)' }}>
+              <td style={{ padding: '8px 12px', fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-xs)' }}>{m.key}</td>
+              <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{m.calls.toLocaleString()}</td>
+              <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtTokens(m.in || 0)}</td>
+              <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtTokens(m.out || 0)}</td>
+              <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtTokens(m.cache_hit || 0)}</td>
+              <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: m.cache_pct >= 90 ? 'var(--ok)' : m.cache_pct >= 70 ? 'var(--info)' : 'var(--warn)' }}>{m.cache_pct}%</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr style={{ background: 'var(--bg-subtle)', fontWeight: 600 }}>
+            <td style={{ padding: '8px 12px' }}>Total</td>
+            <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{(total?.calls || 0).toLocaleString()}</td>
+            <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtTokens(total?.in || 0)}</td>
+            <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtTokens(total?.out || 0)}</td>
+            <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtTokens(total?.cache_hit || 0)}</td>
+            <td style={{ padding: '8px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+              {Math.round((total?.cache_hit || 0) / Math.max(total?.cache_total || 1, 1) * 100)}%
+            </td>
+          </tr>
+        </tfoot>
+      </table>
     </div>
   );
 }

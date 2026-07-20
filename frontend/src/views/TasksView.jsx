@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import TaskCard from '../components/TaskCard.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import ViewSelector from '../components/ViewSelector.jsx';
+import { relTime } from '../lib/format.js';
 
 const COLUMNS = [
   { id: 'INBOX', label: 'Inbox' },
@@ -126,12 +127,12 @@ export default function TasksView({ tasks, onSelect, companyFilter, agents }) {
                   <div style={{ color: 'var(--text-faint)', fontSize: 'var(--fs-xs)', padding: 8 }}>—</div>
                 ) : (
                   <>
-                    {list.slice(0, col.id === 'COMPLETED' ? 6 : 12).map(t => (
+                    {list.slice(0, col.id === 'COMPLETED' ? 20 : 12).map(t => (
                       <TaskCard key={t.task_id} task={t} onSelect={onSelect} compact />
                     ))}
-                    {list.length > (col.id === 'COMPLETED' ? 6 : 12) && (
+                    {list.length > (col.id === 'COMPLETED' ? 20 : 12) && (
                       <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-faint)', textAlign: 'center', padding: 6 }}>
-                        +{list.length - (col.id === 'COMPLETED' ? 6 : 12)} more — switch to List view to see all
+                        +{list.length - (col.id === 'COMPLETED' ? 20 : 12)} more — switch to List view to see all
                       </div>
                     )}
                   </>
