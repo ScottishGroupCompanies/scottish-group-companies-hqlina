@@ -204,7 +204,7 @@ export default function SimCanvas({ data, onSelectAgent, cam, setCam }) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
 
-      renderWorld(canvas, agentsRef.current, outputs || [], cam, t);
+      renderWorld(canvas, agentsRef.current, outputs || [], data.approvals || [], cam, t);
       frameRef.current = requestAnimationFrame(loop);
     }
 

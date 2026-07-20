@@ -20,17 +20,17 @@ const SimCanvas = lazy(() => import('./SimCanvas.jsx'));
 /* ── Camera presets (centered on zone) ─────────────────────────── */
 // cam = {x, y, zoom} where x,y are canvas offsets
 const PRESETS = {
-  full:       { x: 180,  y: 60,   zoom: 0.62, label: 'Full HQ',         key: '1' },
-  ssg:        { x: 40,   y: 10,   zoom: 1.0,  label: 'SSG Pipeline',    key: '2' },
-  pfw:        { x: -200, y: -80,  zoom: 1.0,  label: 'PFW Team',        key: '3' },
-  approval:   { x: 280,  y: -200, zoom: 1.3,  label: 'Approval Room',   key: '4' },
-  publishing: { x: 80,   y: -320, zoom: 1.3,  label: 'Publishing',      key: '5' },
-  active:     { x: 180,  y: 60,   zoom: 0.62, label: 'Active Agents',   key: '6' },
+  full:       { x: 120,  y: 80,   zoom: 0.78, label: 'Full HQ',         key: '1' },
+  ssg:        { x: 60,   y: 20,   zoom: 1.15, label: 'SSG Pipeline',    key: '2' },
+  pfw:        { x: -160, y: -60,  zoom: 1.15, label: 'PFW Team',        key: '3' },
+  approval:   { x: 240,  y: -220, zoom: 1.5,  label: 'Approval Room',   key: '4' },
+  publishing: { x: 60,   y: -340, zoom: 1.5,  label: 'Publishing',      key: '5' },
+  active:     { x: 120,  y: 80,   zoom: 0.78, label: 'Active Agents',   key: '6' },
 };
 
 /* ── Camera lerp hook ──────────────────────────────────────────── */
 function useCameraLerp(target) {
-  const [cam, setCamRaw] = useState({ x: 180, y: 60, zoom: 0.62 });
+  const [cam, setCamRaw] = useState({ x: 120, y: 80, zoom: 0.78 });
   const targetRef = useRef(cam);
   const rafRef    = useRef(null);
 
@@ -156,36 +156,55 @@ function AgentDrawer({ agent, onClose, onAssign }) {
   );
 }
 
-/* ── Agent name badge overlays (React DOM above canvas) ─────────── */
+/* ── Agent name badge overlays — progressive disclosure ─────────── */
 function AgentBadges({ agents, cam, canvasRect, onSelect }) {
+  const [hoverId, setHoverId] = useState(null);
   if (!canvasRect) return null;
+
+  // Show badge only for: active workers, approval-state agents, or hovered
   return (
     <div style={{ position:'absolute', inset:0, pointerEvents:'none', overflow:'hidden' }}>
-      {agents.filter(a => a._gy !== undefined && cam.zoom > 0.5).map(agent => {
+      {agents.filter(a => {
+        if (a._gy === undefined) return false;
+        const visible = a.status === 'working' || a.status === 'waiting_approval'
+          || a.status === 'blocked' || a.id === hoverId;
+        // At high zoom, show all
+        return visible || cam.zoom >= 1.1;
+      }).map(agent => {
         const { sx, sy } = charScreenPos(agent._gx ?? agent._homeGx, agent._gy ?? agent._homeGy, cam);
         const statusColor = {
           working:'#3b82f6', waiting_approval:'#f59e0b', idle:'#374151',
           scheduled:'#6366f1', blocked:'#ef4444', failed:'#dc2626',
         }[agent.status] || '#374151';
-        const sz = 140 * cam.zoom;
+        const charH = 140 * cam.zoom;
         if (sx < -60 || sx > canvasRect.width + 60 || sy < -60 || sy > canvasRect.height + 60) return null;
+        const isActive = agent.status === 'working' || agent.status === 'waiting_approval';
         return (
           <div key={agent.id} style={{
-            position:'absolute', left: sx - 50, top: sy - sz - 8,
+            position:'absolute', left: sx - 52, top: sy - charH - 6,
             pointerEvents:'auto', cursor:'pointer',
-            transform: `scale(${Math.min(1, cam.zoom * 1.2)})`,
+            transform: `scale(${Math.min(1, cam.zoom)})`,
             transformOrigin: 'bottom center',
-          }} onClick={e => { e.stopPropagation(); onSelect?.(agent); }}>
+          }}
+            onClick={e => { e.stopPropagation(); onSelect?.(agent); }}
+            onMouseEnter={() => setHoverId(agent.id)}
+            onMouseLeave={() => setHoverId(null)}
+          >
             <div style={{
-              background:'rgba(5,11,24,.88)', border:`1px solid ${statusColor}`,
+              background: isActive ? 'rgba(5,11,24,.96)' : 'rgba(5,11,24,.78)',
+              border:`1px solid ${statusColor}`,
               borderRadius:8, padding:'3px 8px', whiteSpace:'nowrap',
               fontSize:10, fontWeight:600, color:'#e2e8f0',
-              backdropFilter:'blur(8px)', boxShadow:`0 0 10px ${statusColor}44`,
+              backdropFilter:'blur(8px)',
+              boxShadow: isActive ? `0 0 12px ${statusColor}55` : 'none',
+              minWidth:80, textAlign:'center',
             }}>
               <span style={{ color:statusColor, marginRight:4 }}>●</span>
               {agent.display_name || agent.label || agent.id}
-              {agent.current_stage && (
-                <div style={{ fontSize:8, color:'#64748b', marginTop:1 }}>{agent.current_stage.slice(0,28)}</div>
+              {isActive && agent.current_stage && (
+                <div style={{ fontSize:8, color:'#64748b', marginTop:1 }}>
+                  {agent.current_stage.slice(0,26)}
+                </div>
               )}
             </div>
           </div>
