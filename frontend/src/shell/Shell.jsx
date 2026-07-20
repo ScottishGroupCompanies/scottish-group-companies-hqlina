@@ -13,7 +13,19 @@ const SECTIONS = [
   { id: 'settings',    label: 'Settings',    icon: '⚙' },
 ];
 
+// Specialized teams — rendered as a collapsible group below main nav
+const TEAMS = [
+  { id: 'ssg-pipeline', label: 'SSG Blog Team',      icon: '✦', dotColor: '#3b82f6' },
+  { id: 'pfw-pipeline', label: 'PFW Content Team',   icon: '✦', dotColor: '#7c3aed' },
+];
+
+// Mission Control — dedicated full-page entry
+const MISSION = { id: 'mission-control', label: 'Mission Control', icon: '⊛' };
+
 export default function Sidebar({ active, onNavigate, approvalCount }) {
+  const [teamsOpen, setTeamsOpen] = useState(true);
+  const isTeamActive = TEAMS.some(t => t.id === active);
+
   return (
     <nav className="app-sidebar" style={{
       background: 'var(--bg-elevated)',
@@ -31,39 +43,98 @@ export default function Sidebar({ active, onNavigate, approvalCount }) {
                 onClick={() => onNavigate(s.id)}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 10,
-                  width: '100%',
-                  padding: '8px 12px',
-                  fontSize: 'var(--fs-sm)',
-                  fontWeight: isActive ? 600 : 500,
+                  width: '100%', padding: '8px 12px',
+                  fontSize: 'var(--fs-sm)', fontWeight: isActive ? 600 : 500,
                   color: isActive ? 'var(--accent)' : 'var(--text)',
                   background: isActive ? 'var(--accent-soft)' : 'transparent',
-                  border: 'none',
-                  borderRadius: 'var(--radius-sm)',
-                  textAlign: 'left',
+                  border: 'none', borderRadius: 'var(--radius-sm)', textAlign: 'left',
                 }}
-                onMouseEnter={(e) => {
-                  if (!isActive) e.currentTarget.style.background = 'var(--bg-hover)';
-                }}
-                onMouseLeave={(e) => {
-                  if (!isActive) e.currentTarget.style.background = 'transparent';
-                }}
+                onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--bg-hover)'; }}
+                onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
               >
                 <span aria-hidden style={{ width: 18, textAlign: 'center', color: isActive ? 'var(--accent)' : 'var(--text-muted)' }}>
                   {s.icon}
                 </span>
                 <span style={{ flex: 1 }}>{s.label}</span>
                 {badge && (
-                  <span style={{
-                    background: 'var(--danger)', color: '#fff',
-                    fontSize: 10, fontWeight: 700,
-                    padding: '1px 7px', borderRadius: 999,
-                  }}>{badge}</span>
+                  <span style={{ background: 'var(--danger)', color: '#fff', fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 999 }}>
+                    {badge}
+                  </span>
                 )}
               </button>
             </li>
           );
         })}
+
+        {/* ── Specialized Teams group ─────────────────────────────── */}
+        <li style={{ marginTop: 8 }}>
+          <div style={{ height: 1, background: 'var(--border)', margin: '4px 8px 6px', opacity: .45 }} />
+          <button
+            type="button"
+            onClick={() => setTeamsOpen(o => !o)}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 8,
+              width: '100%', padding: '6px 12px',
+              fontSize: 10, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase',
+              color: isTeamActive ? '#7c3aed' : 'var(--text-muted)',
+              background: 'transparent', border: 'none', cursor: 'pointer', borderRadius: 'var(--radius-sm)',
+            }}
+          >
+            <span style={{ flex: 1 }}>Specialized Teams</span>
+            <span style={{ fontSize: 9, opacity: .6 }}>{teamsOpen ? '▾' : '▸'}</span>
+          </button>
+
+          {teamsOpen && (
+            <ul style={{ listStyle: 'none', margin: 0, padding: '2px 0 0 8px', display: 'flex', flexDirection: 'column', gap: 1 }}>
+              {TEAMS.map(t => {
+                const isActive = t.id === active;
+                return (
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(t.id)}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 8,
+                        width: '100%', padding: '7px 10px',
+                        fontSize: 'var(--fs-sm)', fontWeight: isActive ? 600 : 500,
+                        color: isActive ? '#7c3aed' : 'var(--text)',
+                        background: isActive ? '#f5f3ff' : 'transparent',
+                        border: 'none', borderRadius: 'var(--radius-sm)', textAlign: 'left',
+                      }}
+                      onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--bg-hover)'; }}
+                      onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
+                    >
+                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.dotColor, flexShrink: 0 }} />
+                      <span style={{ flex: 1 }}>{t.label}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </li>
       </ul>
+
+      {/* Mission Control — prominent bottom entry */}
+      <div style={{ marginTop: 'auto', padding: '8px 8px 4px', borderTop: '1px solid #1e3a5f' }}>
+        <button
+          type="button"
+          onClick={() => onNavigate(MISSION.id)}
+          style={{
+            display: 'flex', alignItems: 'center', gap: 8,
+            width: '100%', padding: '9px 12px',
+            fontSize: 'var(--fs-sm)', fontWeight: active === MISSION.id ? 700 : 600,
+            color: active === MISSION.id ? '#93c5fd' : '#3b82f6',
+            background: active === MISSION.id ? '#0d1f3c' : 'transparent',
+            border: '1px solid #1e3a5f', borderRadius: 'var(--radius-sm)', cursor: 'pointer',
+            letterSpacing: '.04em',
+          }}
+        >
+          <span style={{ fontSize: 14 }}>{MISSION.icon}</span>
+          <span style={{ flex: 1 }}>{MISSION.label}</span>
+          {active !== MISSION.id && <span style={{ fontSize: 9, opacity: .5 }}>NEW</span>}
+        </button>
+      </div>
     </nav>
   );
 }

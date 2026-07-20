@@ -19,6 +19,10 @@ import ReportsView from '../views/ReportsView.jsx';
 import ActivityView from '../views/ActivityView.jsx';
 import SettingsView, { loadDefaultView } from '../views/SettingsView.jsx';
 import CompanyFilter from '../components/CompanyFilter.jsx';
+import SSGPipelineTeamView from '../views/SSGPipelineTeamView.jsx';
+import PFWTeamView from '../views/PFWTeamView.jsx';
+import { lazy, Suspense } from 'react';
+const MissionControlView = lazy(() => import('../views/MissionControlView.jsx'));
 
 export default function ModernHQ() {
   const data = useHQData();
@@ -126,6 +130,7 @@ export default function ModernHQ() {
               refresh={refresh}
               companyFilter={companyFilter}
               onSelectAgent={setSelectedAgent}
+              onNavigate={setSection}
             />
           )}
           {section === 'agents' && (
@@ -133,6 +138,7 @@ export default function ModernHQ() {
               agents={filteredAgents}
               onSelect={setSelectedAgent}
               companyFilter={companyFilter}
+              onNavigate={setSection}
             />
           )}
           {section === 'tasks' && (
@@ -183,8 +189,36 @@ export default function ModernHQ() {
               dbAvailable={dbAvailable}
             />
           )}
+          {section === 'ssg-pipeline' && (
+            <SSGPipelineTeamView />
+          )}
+          {section === 'pfw-pipeline' && (
+            <PFWTeamView />
+          )}
         </div>
       </main>
+
+      {/* Mission Control — full-page, rendered outside the padded main */}
+      {section === 'mission-control' && (
+        <div style={{ position:'fixed', inset:0, zIndex:100, display:'flex', flexDirection:'column' }}>
+          {/* Thin escape bar */}
+          <div style={{ position:'absolute', top:10, right:14, zIndex:101 }}>
+            <button onClick={() => setSection('overview')} style={{
+              background:'rgba(5,11,24,.9)', border:'1px solid #1e3a5f', borderRadius:8,
+              color:'#94a3b8', fontSize:11, padding:'5px 12px', cursor:'pointer',
+            }}>
+              ← Exit Mission Control
+            </button>
+          </div>
+          <Suspense fallback={
+            <div style={{ flex:1, background:'#050b18', display:'flex', alignItems:'center', justifyContent:'center', color:'#3b82f6', fontSize:12, letterSpacing:'.1em' }}>
+              LOADING NEURAL SCENE…
+            </div>
+          }>
+            <MissionControlView />
+          </Suspense>
+        </div>
+      )}
 
       {selectedAgentDetail && (
         <AgentInspector
