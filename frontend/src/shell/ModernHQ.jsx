@@ -23,6 +23,7 @@ import SSGPipelineTeamView from '../views/SSGPipelineTeamView.jsx';
 import PFWTeamView from '../views/PFWTeamView.jsx';
 import { lazy, Suspense } from 'react';
 const MissionControlView = lazy(() => import('../views/MissionControlView.jsx'));
+const HQSimulatorView    = lazy(() => import('../sim/HQSimulatorView.jsx'));
 
 export default function ModernHQ() {
   const data = useHQData();
@@ -198,7 +199,28 @@ export default function ModernHQ() {
         </div>
       </main>
 
-      {/* Mission Control — full-page, rendered outside the padded main */}
+      {/* HQ Simulator — Sims-style, full-page */}
+      {section === 'hq-simulator' && (
+        <div style={{ position:'fixed', inset:0, zIndex:100, display:'flex', flexDirection:'column' }}>
+          <div style={{ position:'absolute', top:10, right:14, zIndex:101 }}>
+            <button onClick={() => setSection('overview')} style={{
+              background:'rgba(5,24,5,.9)', border:'1px solid #064e3b', borderRadius:8,
+              color:'#86efac', fontSize:11, padding:'5px 12px', cursor:'pointer',
+            }}>
+              ← Exit Simulator
+            </button>
+          </div>
+          <Suspense fallback={
+            <div style={{ flex:1, background:'#050b18', display:'flex', alignItems:'center', justifyContent:'center', color:'#10b981', fontSize:12, letterSpacing:'.1em' }}>
+              LOADING HQ SIMULATOR…
+            </div>
+          }>
+            <HQSimulatorView />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Mission Control — neural ops */}
       {section === 'mission-control' && (
         <div style={{ position:'fixed', inset:0, zIndex:100, display:'flex', flexDirection:'column' }}>
           {/* Thin escape bar */}

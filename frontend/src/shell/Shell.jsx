@@ -21,6 +21,8 @@ const TEAMS = [
 
 // Mission Control — dedicated full-page entry
 const MISSION = { id: 'mission-control', label: 'Mission Control', icon: '⊛' };
+// HQ Simulator — Sims-style embodied agents
+const SIMULATOR = { id: 'hq-simulator', label: 'HQ Simulator', icon: '🏢' };
 
 export default function Sidebar({ active, onNavigate, approvalCount }) {
   const [teamsOpen, setTeamsOpen] = useState(true);
@@ -116,7 +118,24 @@ export default function Sidebar({ active, onNavigate, approvalCount }) {
       </ul>
 
       {/* Mission Control — prominent bottom entry */}
-      <div style={{ marginTop: 'auto', padding: '8px 8px 4px', borderTop: '1px solid #1e3a5f' }}>
+      <div style={{ marginTop: 'auto', padding: '8px 8px 4px', borderTop: '1px solid #1e3a5f', display:'flex', flexDirection:'column', gap:4 }}>
+        <button
+          type="button"
+          onClick={() => onNavigate(SIMULATOR.id)}
+          style={{
+            display: 'flex', alignItems: 'center', gap: 8,
+            width: '100%', padding: '9px 12px',
+            fontSize: 'var(--fs-sm)', fontWeight: active === SIMULATOR.id ? 700 : 600,
+            color: active === SIMULATOR.id ? '#86efac' : '#10b981',
+            background: active === SIMULATOR.id ? '#064e3b' : 'transparent',
+            border: '1px solid #064e3b', borderRadius: 'var(--radius-sm)', cursor: 'pointer',
+            letterSpacing: '.04em',
+          }}
+        >
+          <span style={{ fontSize: 14 }}>{SIMULATOR.icon}</span>
+          <span style={{ flex: 1 }}>{SIMULATOR.label}</span>
+          {active !== SIMULATOR.id && <span style={{ fontSize: 9, opacity: .6 }}>NEW</span>}
+        </button>
         <button
           type="button"
           onClick={() => onNavigate(MISSION.id)}
@@ -132,7 +151,6 @@ export default function Sidebar({ active, onNavigate, approvalCount }) {
         >
           <span style={{ fontSize: 14 }}>{MISSION.icon}</span>
           <span style={{ flex: 1 }}>{MISSION.label}</span>
-          {active !== MISSION.id && <span style={{ fontSize: 9, opacity: .5 }}>NEW</span>}
         </button>
       </div>
     </nav>

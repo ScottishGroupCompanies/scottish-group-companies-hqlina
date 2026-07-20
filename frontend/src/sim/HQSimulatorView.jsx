@@ -1,0 +1,390 @@
+/**
+ * HQSimulatorView.jsx — SGC Headquarters Simulator
+ *
+ * Layout:
+ *   Top HUD (stats + camera presets + controls)
+ *   Center Canvas (full-screen isometric world)
+ *   React overlays for agent name badges (HTML absolutely positioned over canvas)
+ *   Right drawer: AgentInspector + AssignTask
+ *
+ * Phase 2: stand-in character sprites.
+ * All movement driven by real backend states via useMissionData.
+ */
+import { useState, useCallback, useRef, useEffect, Suspense, lazy } from 'react';
+import { useMissionData } from '../hooks/useMissionData.js';
+import { charScreenPos } from './isoMath.js';
+import { AGENT_HOME, WORKER_HOME } from './stationMap.js';
+
+const SimCanvas = lazy(() => import('./SimCanvas.jsx'));
+
+/* ── Camera presets (centered on zone) ─────────────────────────── */
+// cam = {x, y, zoom} where x,y are canvas offsets
+const PRESETS = {
+  full:       { x: 180,  y: 60,   zoom: 0.62, label: 'Full HQ',         key: '1' },
+  ssg:        { x: 40,   y: 10,   zoom: 1.0,  label: 'SSG Pipeline',    key: '2' },
+  pfw:        { x: -200, y: -80,  zoom: 1.0,  label: 'PFW Team',        key: '3' },
+  approval:   { x: 280,  y: -200, zoom: 1.3,  label: 'Approval Room',   key: '4' },
+  publishing: { x: 80,   y: -320, zoom: 1.3,  label: 'Publishing',      key: '5' },
+  active:     { x: 180,  y: 60,   zoom: 0.62, label: 'Active Agents',   key: '6' },
+};
+
+/* ── Camera lerp hook ──────────────────────────────────────────── */
+function useCameraLerp(target) {
+  const [cam, setCamRaw] = useState({ x: 180, y: 60, zoom: 0.62 });
+  const targetRef = useRef(cam);
+  const rafRef    = useRef(null);
+
+  const setCam = useCallback((updater) => {
+    const next = typeof updater === 'function' ? updater(targetRef.current) : updater;
+    targetRef.current = next;
+  }, []);
+
+  useEffect(() => {
+    function tick() {
+      setCamRaw(prev => {
+        const t = targetRef.current;
+        const EASE = 0.09;
+        const nx = prev.x + (t.x - prev.x) * EASE;
+        const ny = prev.y + (t.y - prev.y) * EASE;
+        const nz = prev.zoom + (t.zoom - prev.zoom) * EASE;
+        if (Math.abs(nx-prev.x)<0.2 && Math.abs(ny-prev.y)<0.2 && Math.abs(nz-prev.zoom)<0.001)
+          return t; // snap
+        return { x: nx, y: ny, zoom: nz };
+      });
+      rafRef.current = requestAnimationFrame(tick);
+    }
+    rafRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  return [cam, setCam];
+}
+
+/* ── Stat Pill ─────────────────────────────────────────────────── */
+function Pill({ label, value, color }) {
+  return (
+    <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:1, padding:'0 10px', borderRight:'1px solid #1e3a5f' }}>
+      <span style={{ fontSize:18, fontWeight:800, color: value > 0 ? color : '#374151' }}>{value ?? '—'}</span>
+      <span style={{ fontSize:8, letterSpacing:'.1em', textTransform:'uppercase', color:'#374151' }}>{label}</span>
+    </div>
+  );
+}
+
+/* ── Agent Inspector Drawer ─────────────────────────────────────── */
+function AgentDrawer({ agent, onClose, onAssign }) {
+  if (!agent) return null;
+  const status = agent.status || agent.current_status || 'idle';
+  const statusColor = {
+    working:'#3b82f6', waiting_approval:'#f59e0b', idle:'#475569',
+    scheduled:'#6366f1', blocked:'#ef4444', failed:'#dc2626',
+    WORKING:'#3b82f6', IDLE:'#475569', BLOCKED:'#ef4444', FAILED:'#dc2626', NEEDS_APPROVAL:'#f59e0b',
+  }[status] || '#475569';
+
+  function Row({ label, value }) {
+    if (!value && value !== 0) return null;
+    return (
+      <div style={{ display:'flex', justifyContent:'space-between', gap:12, padding:'5px 0', borderBottom:'1px solid #0d1f3c', fontSize:12 }}>
+        <span style={{ color:'#475569', flexShrink:0 }}>{label}</span>
+        <span style={{ color:'#cbd5e1', textAlign:'right', maxWidth:180, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{value}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{
+      position:'absolute', right:0, top:0, bottom:0, width:320, zIndex:30,
+      background:'rgba(5,11,24,.97)', borderLeft:'1px solid #1e3a5f',
+      display:'flex', flexDirection:'column', backdropFilter:'blur(16px)',
+    }}>
+      <div style={{ padding:'16px 18px', borderBottom:'1px solid #1e3a5f', display:'flex', gap:12, alignItems:'flex-start' }}>
+        <div style={{
+          width:42, height:42, borderRadius:'50%', flexShrink:0,
+          border:`2px solid ${statusColor}`, background:`${statusColor}22`,
+          display:'flex', alignItems:'center', justifyContent:'center',
+          fontSize:15, fontWeight:800, color:statusColor,
+        }}>
+          {agent.initials || agent.display_name?.slice(0,2)?.toUpperCase() || '??'}
+        </div>
+        <div style={{ flex:1, minWidth:0 }}>
+          <div style={{ fontSize:14, fontWeight:700, color:'#f1f5f9' }}>{agent.display_name || agent.label}</div>
+          <div style={{ fontSize:10, color:'#334155', fontFamily:'monospace', marginTop:1 }}>{agent.id || agent.profile_id}</div>
+          <div style={{ marginTop:5, display:'inline-flex', alignItems:'center', gap:5, fontSize:10, fontWeight:700,
+                        padding:'2px 8px', borderRadius:20, background:`${statusColor}22`, color:statusColor }}>
+            <span style={{ width:5, height:5, borderRadius:'50%', background:statusColor }} />
+            {status.toUpperCase().replace('_',' ')}
+          </div>
+        </div>
+        <button onClick={onClose} style={{ background:'none', border:'none', color:'#475569', fontSize:18, cursor:'pointer', padding:4 }}>✕</button>
+      </div>
+
+      <div style={{ flex:1, overflowY:'auto', padding:'14px 18px' }}>
+        <Row label="Team"         value={agent._isWorker ? (agent._teamLabel || 'Pipeline Worker') : 'Primary Agent'} />
+        <Row label="Role"         value={agent.role || agent.responsibility?.slice?.(0,80)} />
+        <Row label="Station"      value={agent.station} />
+        <Row label="Model"        value={agent.model || agent.current_model} />
+        <Row label="Current task" value={agent.current_stage || agent.current_task_title} />
+        <Row label="Article"      value={agent.current_article} />
+        <Row label="Workflow"     value={agent.current_workflow_id} />
+        <Row label="Last active"  value={agent.last_active_at ? new Date(agent.last_active_at).toLocaleString() : null} />
+        <Row label="Last output"  value={agent.last_output?.slice?.(0,60)} />
+        <Row label="Next run"     value={agent.next_scheduled_run ? new Date(agent.next_scheduled_run).toLocaleString() : null} />
+
+        {agent.recent_error && (
+          <div style={{ background:'#1a0a0a', border:'1px solid #7f1d1d', borderRadius:8, padding:'10px 12px', marginTop:12, fontSize:11, color:'#fca5a5' }}>
+            ⚠ {agent.recent_error}
+          </div>
+        )}
+        {(agent.status === 'blocked' || agent.status === 'BLOCKED') && (
+          <div style={{ background:'#1a0d00', border:'1px solid #92400e', borderRadius:8, padding:'10px 12px', marginTop:12, fontSize:11, color:'#fde68a' }}>
+            ⚠ Blocked — Pinterest OAuth pending or dependency not met
+          </div>
+        )}
+      </div>
+
+      <div style={{ padding:'12px 18px', borderTop:'1px solid #1e3a5f', display:'flex', flexWrap:'wrap', gap:8 }}>
+        <button onClick={() => onAssign?.(agent)} style={{
+          background:'#1d4ed8', border:'none', borderRadius:7,
+          color:'#fff', fontSize:11, fontWeight:600, padding:'7px 14px', cursor:'pointer',
+        }}>+ Assign Task</button>
+        {agent.current_task_id && (
+          <button style={{ background:'#1e3a5f', border:'none', borderRadius:7, color:'#93c5fd', fontSize:11, padding:'7px 12px', cursor:'pointer' }}>
+            Open Task
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ── Agent name badge overlays (React DOM above canvas) ─────────── */
+function AgentBadges({ agents, cam, canvasRect, onSelect }) {
+  if (!canvasRect) return null;
+  return (
+    <div style={{ position:'absolute', inset:0, pointerEvents:'none', overflow:'hidden' }}>
+      {agents.filter(a => a._gy !== undefined && cam.zoom > 0.5).map(agent => {
+        const { sx, sy } = charScreenPos(agent._gx ?? agent._homeGx, agent._gy ?? agent._homeGy, cam);
+        const statusColor = {
+          working:'#3b82f6', waiting_approval:'#f59e0b', idle:'#374151',
+          scheduled:'#6366f1', blocked:'#ef4444', failed:'#dc2626',
+        }[agent.status] || '#374151';
+        const sz = 140 * cam.zoom;
+        if (sx < -60 || sx > canvasRect.width + 60 || sy < -60 || sy > canvasRect.height + 60) return null;
+        return (
+          <div key={agent.id} style={{
+            position:'absolute', left: sx - 50, top: sy - sz - 8,
+            pointerEvents:'auto', cursor:'pointer',
+            transform: `scale(${Math.min(1, cam.zoom * 1.2)})`,
+            transformOrigin: 'bottom center',
+          }} onClick={e => { e.stopPropagation(); onSelect?.(agent); }}>
+            <div style={{
+              background:'rgba(5,11,24,.88)', border:`1px solid ${statusColor}`,
+              borderRadius:8, padding:'3px 8px', whiteSpace:'nowrap',
+              fontSize:10, fontWeight:600, color:'#e2e8f0',
+              backdropFilter:'blur(8px)', boxShadow:`0 0 10px ${statusColor}44`,
+            }}>
+              <span style={{ color:statusColor, marginRight:4 }}>●</span>
+              {agent.display_name || agent.label || agent.id}
+              {agent.current_stage && (
+                <div style={{ fontSize:8, color:'#64748b', marginTop:1 }}>{agent.current_stage.slice(0,28)}</div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ── HUD ────────────────────────────────────────────────────────── */
+function HUD({ summary, dataHealth, preset, setPreset, onRefresh, onAssign }) {
+  const [time, setTime] = useState('');
+  useEffect(() => {
+    const t = () => setTime(new Date().toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,timeZone:'America/Denver'})+' MDT');
+    t(); const id = setInterval(t,1000); return () => clearInterval(id);
+  }, []);
+
+  return (
+    <div style={{
+      height:52, display:'flex', alignItems:'center', gap:0, flexShrink:0,
+      background:'rgba(5,11,24,.96)', borderBottom:'1px solid #1e3a5f',
+      paddingLeft:14, paddingRight:14,
+    }}>
+      <div style={{ display:'flex', alignItems:'center', gap:8, paddingRight:14, borderRight:'1px solid #1e3a5f' }}>
+        <div style={{ width:24, height:24, borderRadius:6, background:'linear-gradient(135deg,#1d4ed8,#7c3aed)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:12, fontWeight:800, color:'#fff' }}>S</div>
+        <span style={{ fontSize:10, fontWeight:700, letterSpacing:'.12em', textTransform:'uppercase', color:'#64748b' }}>SGC HQ SIMULATOR</span>
+        <span style={{ fontSize:9, color:'#1d4ed8', fontWeight:700, letterSpacing:'.06em' }}>PHASE 2 PROTOTYPE</span>
+      </div>
+
+      <div style={{ display:'flex', alignItems:'center', gap:5, padding:'0 14px', borderRight:'1px solid #1e3a5f' }}>
+        <div style={{ width:6, height:6, borderRadius:'50%', background: dataHealth?.hq_backend==='ok' ? '#10b981' : '#ef4444' }} />
+        <span style={{ fontSize:10, color:'#475569' }}>{dataHealth?.hq_backend==='ok' ? 'Connected' : 'Offline'}</span>
+      </div>
+
+      <div style={{ padding:'0 14px', borderRight:'1px solid #1e3a5f', fontSize:11, fontFamily:'monospace', color:'#64748b' }}>{time}</div>
+
+      <div style={{ display:'flex', alignItems:'center', borderRight:'1px solid #1e3a5f' }}>
+        <Pill label="Working"  value={summary?.working ?? 0}       color='#3b82f6' />
+        <Pill label="Approval" value={summary?.needsApproval ?? 0} color='#f59e0b' />
+        <Pill label="Blocked"  value={summary?.blocked ?? 0}       color='#ef4444' />
+        <Pill label="Agents"   value={summary?.primary_agents ?? 10} color='#10b981' />
+      </div>
+
+      {/* Camera presets */}
+      <div style={{ display:'flex', gap:4, padding:'0 12px', borderRight:'1px solid #1e3a5f' }}>
+        {Object.entries(PRESETS).map(([id, p]) => (
+          <button key={id} onClick={() => setPreset(id)} style={{
+            padding:'4px 10px', borderRadius:6, fontSize:10, fontWeight:600, cursor:'pointer',
+            background: preset===id ? '#1d4ed8' : 'transparent',
+            color: preset===id ? '#fff' : '#475569',
+            border: preset===id ? 'none' : '1px solid #1e3a5f',
+          }}>
+            {p.key}·{p.label}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ flex:1 }} />
+      <button onClick={onRefresh} style={{ background:'none', border:'1px solid #1e3a5f', borderRadius:6, color:'#475569', fontSize:10, padding:'5px 10px', cursor:'pointer', marginRight:8 }}>↻</button>
+      <button onClick={() => onAssign?.()} style={{ background:'#1d4ed8', border:'none', borderRadius:6, color:'#fff', fontSize:10, fontWeight:700, padding:'6px 14px', cursor:'pointer' }}>+ Assign Task</button>
+    </div>
+  );
+}
+
+/* ── Canvas fallback (no Canvas2D) ──────────────────────────────── */
+function CanvasFallback({ agents }) {
+  return (
+    <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', background:'#050b18', gap:12, color:'#475569' }}>
+      <div style={{ fontSize:12, letterSpacing:'.1em', textTransform:'uppercase' }}>Canvas not available — Agent Grid</div>
+      <div style={{ display:'flex', flexWrap:'wrap', gap:8, maxWidth:600, justifyContent:'center' }}>
+        {(agents||[]).map(a => (
+          <div key={a.id||a.profile_id} style={{ background:'#0d1f3c', border:'1px solid #1e3a5f', borderRadius:8, padding:'8px 12px', fontSize:11, color:'#94a3b8' }}>
+            {a.initials || a.display_name?.slice(0,2)} · {a.display_name || a.id}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ── Assign Task Dialog ─────────────────────────────────────────── */
+// Reuses existing AssignTaskDialog from visual/
+const AssignTaskDialog = lazy(() => import('../visual/AssignTaskDialog.jsx'));
+
+/* ── Root View ──────────────────────────────────────────────────── */
+export default function HQSimulatorView() {
+  const data = useMissionData();
+  const [cam, setCam]           = useCameraLerp();
+  const [preset, setPreset]     = useState('full');
+  const [selected, setSelected] = useState(null);
+  const [assignTarget, setAssign] = useState(null);
+  const [canvasRect, setRect]   = useState(null);
+  const [canvasOk, setCanvasOk] = useState(true);
+  const containerRef = useRef(null);
+
+  // Canvas support check
+  useEffect(() => {
+    try {
+      const c = document.createElement('canvas');
+      setCanvasOk(!!(c.getContext('2d')));
+    } catch { setCanvasOk(false); }
+  }, []);
+
+  // Update camera when preset changes
+  useEffect(() => {
+    const p = PRESETS[preset];
+    if (p) setCam({ x: p.x, y: p.y, zoom: p.zoom });
+  }, [preset, setCam]);
+
+  // Track canvas container rect for badge positioning
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const obs = new ResizeObserver(() => setRect(el.getBoundingClientRect()));
+    obs.observe(el);
+    setRect(el.getBoundingClientRect());
+    return () => obs.disconnect();
+  }, []);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const PRESET_KEYS = { '1':'full','2':'ssg','3':'pfw','4':'approval','5':'publishing','6':'active' };
+    const h = e => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (PRESET_KEYS[e.key]) setPreset(PRESET_KEYS[e.key]);
+      if (e.key === 'Escape') setSelected(null);
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+
+  const { summary, dataHealth, primaryAgents, ssgTeam, pfwTeam, outputs, refresh } = data;
+
+  // Build flat agent list for badges (sim agents + workers)
+  const simAgents = [
+    ...Object.entries(AGENT_HOME).map(([id, h]) => ({
+      id, ...h, _homeGx:h.gx, _homeGy:h.gy, _gx:h.gx, _gy:h.gy,
+      status: (primaryAgents?.find(a=>a.profile_id===id)?.current_status||'IDLE').toLowerCase(),
+      display_name: h.label,
+    })),
+    ...Object.entries(WORKER_HOME).map(([id, h]) => ({
+      id, ...h, _homeGx:h.gx, _homeGy:h.gy, _gx:h.gx, _gy:h.gy,
+      status: ([...(ssgTeam?.workers||[]),...(pfwTeam?.workers||[])].find(w=>w.id===id)?.status||'idle').toLowerCase(),
+      display_name: id.replace('ssg-classes-','SSG ').replace('pfwks-','PFW ').replace(/-/g,' '),
+    })),
+  ];
+
+  return (
+    <div style={{ display:'flex', flexDirection:'column', height:'100%', background:'#050b18', overflow:'hidden', fontFamily:'Inter,system-ui,sans-serif', color:'#e2e8f0' }}>
+      <style>{`
+        @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+        ::-webkit-scrollbar{width:4px;background:transparent}
+        ::-webkit-scrollbar-thumb{background:#1e3a5f;border-radius:2px}
+      `}</style>
+
+      <HUD summary={summary} dataHealth={dataHealth} preset={preset} setPreset={setPreset}
+           onRefresh={refresh} onAssign={() => setAssign({})} />
+
+      {/* Main world */}
+      <div ref={containerRef} style={{ flex:1, position:'relative', overflow:'hidden' }}>
+        {!canvasOk ? (
+          <CanvasFallback agents={simAgents} />
+        ) : (
+          <Suspense fallback={
+            <div style={{ flex:1, display:'flex', alignItems:'center', justifyContent:'center', background:'#050b18', color:'#3b82f6', fontSize:12, letterSpacing:'.1em' }}>
+              LOADING SIMULATOR…
+            </div>
+          }>
+            <SimCanvas data={data} onSelectAgent={setSelected} cam={cam} setCam={setCam} />
+          </Suspense>
+        )}
+
+        {/* Agent name badges (React DOM over canvas) */}
+        {canvasOk && cam.zoom > 0.45 && (
+          <AgentBadges agents={simAgents} cam={cam} canvasRect={canvasRect} onSelect={setSelected} />
+        )}
+
+        {/* Agent inspector drawer */}
+        {selected && (
+          <AgentDrawer agent={selected} onClose={() => setSelected(null)} onAssign={a => { setAssign(a); setSelected(null); }} />
+        )}
+
+        {/* Camera hint (initial) */}
+        <div style={{ position:'absolute', bottom:16, left:'50%', transform:'translateX(-50%)', display:'flex', gap:6, alignItems:'center', zIndex:10 }}>
+          <span style={{ fontSize:9, color:'#1e3a5f', letterSpacing:'.08em' }}>SCROLL TO ZOOM · DRAG TO PAN · CLICK AGENT</span>
+        </div>
+      </div>
+
+      {/* Assign Task */}
+      {assignTarget !== null && (
+        <Suspense fallback={null}>
+          <AssignTaskDialog
+            agents={primaryAgents || []}
+            initialAgent={assignTarget?.profile_id || assignTarget?.id}
+            onClose={() => setAssign(null)}
+            onSubmit={() => { setAssign(null); setTimeout(refresh, 1000); }}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}
