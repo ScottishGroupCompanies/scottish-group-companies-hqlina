@@ -12,6 +12,12 @@
  */
 import { TILE_W, TILE_H, worldToScreen, charScreenPos } from './isoMath.js';
 import { GRID, GRID_H, GRID_W, getZone, ZONES, ZONE_CENTERS } from './floorPlan.js';
+import { getSpriteImg } from './SpriteLoader.js';
+import {
+  SPRITE_REGISTRY, VS_AGENT_IDS,
+  SPRITE_SCALE, SEAT_LIFT, SEATED_STATIONS,
+  resolvePoseKey,
+} from './spriteRegistry.js';
 
 /* ── Design tokens ─────────────────────────────────────────────── */
 const C = {
@@ -593,6 +599,127 @@ function drawOutfit(ctx,bx,by,BW,BH,suit,outfitStyle,z){
   }
 }
 
+/* ── Sprite-based character renderer (Phase D.2) ────────────────────────────
+ *
+ * Render order per agent:
+ *   1. aura / zone glow (Canvas2D)
+ *   2. sprite body (ctx.drawImage, anchored at foot or seat)
+ *   3. desk-front occlusion quad (Canvas2D, see renderWorld PASS 5b)
+ *   4. procedural halo, only if halo_source === 'canvas'
+ *   5. badges (⚠ ⏳ ✓) and hover label (Canvas2D)
+ *
+ * Returns true when the sprite was drawn; false → fallback to drawAgent().
+ */
+function drawSpriteAgent(ctx, cx, cy, agent, cam, t) {
+  const reg  = SPRITE_REGISTRY[agent.id];
+  if (!reg) return false;
+
+  const { poseKey, mirror } = resolvePoseKey(agent);
+  const pose = reg.poses[poseKey] ?? reg.poses['idle_se'];
+  if (!pose) return false;
+
+  // Resolve actual poseKey used (fallback chain)
+  const usedKey = reg.poses[poseKey] ? poseKey : 'idle_se';
+  const img = getSpriteImg(agent.id, usedKey);
+  if (!img?.complete || img.naturalWidth === 0) return false;   // loading → procedural fallback
+
+  const z    = cam.zoom;
+  const dim  = SPRITE_SCALE * z;           // rendered square size
+  const nf   = reg.norm_foot;
+  const sim  = agent._simState;
+  const isSeated = pose.anchor === 'seat';
+  const isBakedHalo = pose.halo_source === 'baked';
+  // ── Foot / seat anchor Y ─────────────────────────────────────────────────
+  // cy is charScreenPos (tile bottom-vertex).  Shift up so the character's
+  // foot contact (at norm_foot * dim) lands at cy.
+  const footPx = nf * dim;
+  let dy = 0;
+  if (isSeated) {
+    // Torso-only seated: shift up an extra SEAT_LIFT fraction so the torso
+    // appears above the desk surface (spec: arm alignment with keyboard).
+    dy = SEAT_LIFT * dim;
+  }
+  const drawX = cx - dim * 0.5;
+  const drawY = cy - footPx + dy;
+  // ── Aura (Canvas2D, same as procedural) ──────────────────────────────────
+  const pulse    = Math.sin(t * 2.6) * 0.5 + 0.5;
+  const isWork   = sim === 'working';
+  const isAppr   = sim === 'presenting';
+  const isBlk    = sim === 'blocked';
+  const isSuccess = sim === 'success';
+  const isWalk   = agent._walking;
+
+  if (isWork || isAppr || isBlk || isSuccess) {
+    const ac = isSuccess ? 'rgba(251,191,36,0.22)'
+             : isBlk     ? 'rgba(239,68,68,0.16)'
+             : isAppr    ? 'rgba(245,158,11,0.20)'
+             : 'rgba(34,197,94,0.18)';
+    const ar = (isWork || isSuccess ? 48 : 40) * z;
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, ar);
+    g.addColorStop(0, ac); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.ellipse(cx, cy, ar, ar * 0.50, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // ── Draw sprite ───────────────────────────────────────────────────────────
+  const breatheY = Math.sin(t * 1.0) * 0.9 * z;
+  const walkBob  = isWalk ? Math.sin(t * 7) * 2.8 * z : 0;
+  const succBob  = isSuccess ? Math.abs(Math.sin(t * 4)) * 3 * z : 0;
+  const totalBob = breatheY + walkBob + succBob;
+  ctx.save();
+  if (mirror) {
+    // Horizontal flip around sprite centre
+    ctx.translate(cx, 0);
+    ctx.scale(-1, 1);
+    ctx.translate(-cx, 0);
+  }
+  ctx.drawImage(img, drawX, drawY + totalBob, dim, dim);
+  ctx.restore();
+  // ── Procedural halo — only when sprite's halo was stripped ───────────────
+  if (!isBakedHalo) {
+    const HR = 13 * z;
+    const haloC = isSuccess ? '#fbbf24' : isWork ? '#22c55e' : isAppr ? '#f59e0b'
+               : isBlk ? '#ef4444' : '#475569';
+    const haloY = drawY + totalBob + (0.10 * dim); // above head
+    const haloRx = HR * 1.65, haloRy = haloRx * 0.28;
+    const haloTube = 3.5 * z;
+    const ha = (isWork || isAppr || isSuccess) ? 0.90 + pulse * 0.08 : 0.30 + pulse * 0.07;
+    ctx.globalAlpha = ha;
+    ctx.strokeStyle = dk(haloC, -40); ctx.lineWidth = haloTube * 2.8;
+    ctx.beginPath(); ctx.ellipse(cx, haloY, haloRx, haloRy, 0, 0, Math.PI); ctx.stroke();
+    ctx.strokeStyle = haloC; ctx.lineWidth = haloTube * 2;
+    ctx.beginPath(); ctx.ellipse(cx, haloY, haloRx, haloRy, 0, Math.PI, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  // ── Status badges ─────────────────────────────────────────────────────────
+  const badgeY = drawY + totalBob + 0.06 * dim;
+  if (isBlk) {
+    ctx.font = `bold ${11 * z}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ef4444'; ctx.fillText('⚠', cx, badgeY - 9 * z);
+  }
+  if (isAppr && !isWalk) {
+    ctx.font = `bold ${10 * z}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f59e0b'; ctx.fillText('⏳', cx, badgeY - 9 * z);
+  }
+  if (isSuccess) {
+    ctx.font = `bold ${12 * z}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fbbf24'; ctx.globalAlpha = 0.8 + pulse * 0.2;
+    ctx.fillText('✓', cx, badgeY - 11 * z); ctx.globalAlpha = 1;
+  }
+  if (isWork && !isWalk && agent.current_stage && cam.zoom >= 0.85) {
+    const badge = agent.current_stage.slice(0, 14);
+    const fs2   = 6.5 * z;
+    ctx.font = `600 ${fs2}px Inter,system-ui,sans-serif`;
+    ctx.textAlign = 'center';
+    const bw2 = ctx.measureText(badge).width + 8 * z;
+    const by2 = badgeY - 16 * z;
+    ctx.fillStyle = 'rgba(5,11,24,0.88)';
+    ctx.beginPath(); ctx.roundRect(cx - bw2 / 2, by2 - fs2 * 0.8, bw2, fs2 * 1.6, 3 * z); ctx.fill();
+    ctx.fillStyle = '#22c55e'; ctx.textBaseline = 'middle';
+    ctx.fillText(badge, cx, by2);
+  }
+  return true; // sprite was drawn; skip procedural drawAgent()
+}
+
 function drawAgent(ctx,cx,cy,agent,cam,t){
   const z=cam.zoom;
   const raw=agent.status||agent.current_status||'idle';
@@ -888,7 +1015,8 @@ export function renderWorld(canvas,agents,deliverables,approvals,cam,t){
     if(acx<-90*cam.zoom||acx>W+90*cam.zoom) continue;
     if(acy<-150*cam.zoom||acy>H+60*cam.zoom) continue;
     try{
-      drawAgent(ctx,acx,acy,agent,cam,t);
+      const spriteDrawn = VS_AGENT_IDS.has(agent.id) && drawSpriteAgent(ctx,acx,acy,agent,cam,t);
+      if (!spriteDrawn) drawAgent(ctx,acx,acy,agent,cam,t);
     }catch(e){
       ctx.fillStyle=agent.color||'#4f46e5'; ctx.globalAlpha=0.8;
       ctx.beginPath(); ctx.arc(acx,acy,10*cam.zoom,0,Math.PI*2); ctx.fill(); ctx.globalAlpha=1;

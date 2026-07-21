@@ -14,6 +14,7 @@ import { useState, useCallback, useRef, useEffect, Suspense, lazy } from 'react'
 import { useMissionData } from '../hooks/useMissionData.js';
 import { charScreenPos } from './isoMath.js';
 import { AGENT_HOME, WORKER_HOME } from './stationMap.js';
+import { useSpriteLoader } from './SpriteLoader.js';
 
 const SimCanvas = lazy(() => import('./SimCanvas.jsx'));
 
@@ -449,6 +450,9 @@ export default function HQSimulatorView() {
   const [demoStep, setDemoStep]   = useState(-1);
   const containerRef = useRef(null);
 
+  // Preload vertical-slice sprites — module-level cache, fires once per session
+  const { loadStatus } = useSpriteLoader();
+
   // Canvas support check
   useEffect(() => {
     try { const c = document.createElement('canvas'); setCanvasOk(!!(c.getContext('2d'))); }
@@ -563,6 +567,14 @@ export default function HQSimulatorView() {
           ))}
           <button onClick={() => { setDemoStep(0); }} style={{ padding:'2px 10px', borderRadius:4, fontSize:9, fontWeight:700, cursor:'pointer', background:'#1d4ed8', color:'#fff', border:'none', marginLeft:4 }}>▶ Run</button>
           {demoStep >= 0 && <button onClick={() => setDemoStep(-1)} style={{ padding:'2px 8px', borderRadius:4, fontSize:9, cursor:'pointer', background:'#1e3a5f', color:'#94a3b8', border:'none' }}>■ Stop</button>}
+          {/* Sprite load indicator */}
+          <span style={{ fontSize:8, color: loadStatus.loaded >= loadStatus.total ? '#22c55e' : '#f59e0b', letterSpacing:'.05em', marginLeft:8 }}>
+            {loadStatus.loaded >= loadStatus.total
+              ? `✦ ${loadStatus.total} sprites`
+              : `⟳ ${loadStatus.loaded}/${loadStatus.total} sprites`}
+            {loadStatus.errors.length > 0 && ` (${loadStatus.errors.length} fallback)`}
+          </span>
+
         </div>
       )}
 
