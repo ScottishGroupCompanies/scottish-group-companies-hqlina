@@ -61,7 +61,7 @@ const FLOOR_COLOR={
   server:'#283040',    corridor:'#c8c4bc',
 };
 const ZONE_GLOW={
-  image:'rgba(160,60,240,0.2)',   approval:'rgba(240,160,20,0.28)',
+  image:'rgba(160,60,240,0.28)',   approval:'rgba(240,160,20,0.28)',
   publishing:'rgba(30,200,120,0.14)', server:'rgba(40,200,80,0.12)',
   qa:'rgba(220,180,20,0.10)',
 };
@@ -124,28 +124,45 @@ function drawWindow(ctx,sx,sy,tw,th,cam){
 }
 
 /* ── Glass partition ─────────────────────────────────────────────── */
-function drawGlass(ctx,sx,sy,tw,th,cam,side='left'){
-  const z=cam.zoom,wh=WALL_H*0.88*z,fw=C.glass_frame;
+function drawGlass(ctx,sx,sy,tw,th,cam,side='left',gold=false){
+  const z=cam.zoom,wh=WALL_H*0.88*z;
+  const fw=gold?'#c8a030':'#a0b4c0'; // gold for approval, grey-blue otherwise
+  const fw2=gold?'rgba(220,190,80,0.7)':'rgba(200,220,240,0.45)'; // highlight
+  const fill=gold?'rgba(255,230,140,0.10)':C.glass_fill;
+  const lw=gold?3.8*z:2.2*z;
   if(side==='left'){
-    ctx.fillStyle=C.glass_fill;
+    ctx.fillStyle=fill;
     ctx.beginPath(); ctx.moveTo(sx,sy+th/2); ctx.lineTo(sx+tw/2,sy+th);
     ctx.lineTo(sx+tw/2,sy+th-wh); ctx.lineTo(sx,sy+th/2-wh); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle=fw; ctx.lineWidth=2.5*z;
+    ctx.strokeStyle=fw; ctx.lineWidth=lw;
     ctx.beginPath(); ctx.moveTo(sx,sy+th/2); ctx.lineTo(sx,sy+th/2-wh); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(sx+tw/2,sy+th); ctx.lineTo(sx+tw/2,sy+th-wh); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(sx,sy+th/2-wh); ctx.lineTo(sx+tw/2,sy+th-wh); ctx.stroke();
     ctx.lineWidth=1.2*z;
     ctx.beginPath(); ctx.moveTo(sx,sy+th/2-wh*0.5); ctx.lineTo(sx+tw/2,sy+th-wh*0.5); ctx.stroke();
+    // Gold highlight edge
+    if(gold){ ctx.strokeStyle=fw2; ctx.lineWidth=1.2*z;
+      ctx.beginPath(); ctx.moveTo(sx+0.8*z,sy+th/2); ctx.lineTo(sx+0.8*z,sy+th/2-wh); ctx.stroke(); }
   }else{
-    ctx.fillStyle=C.glass_fill;
+    ctx.fillStyle=fill;
     ctx.beginPath(); ctx.moveTo(sx+tw,sy+th/2); ctx.lineTo(sx+tw/2,sy+th);
     ctx.lineTo(sx+tw/2,sy+th-wh); ctx.lineTo(sx+tw,sy+th/2-wh); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle=fw; ctx.lineWidth=2.5*z;
+    ctx.strokeStyle=fw; ctx.lineWidth=lw;
     ctx.beginPath(); ctx.moveTo(sx+tw,sy+th/2); ctx.lineTo(sx+tw,sy+th/2-wh); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(sx+tw/2,sy+th); ctx.lineTo(sx+tw/2,sy+th-wh); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(sx+tw,sy+th/2-wh); ctx.lineTo(sx+tw/2,sy+th-wh); ctx.stroke();
     ctx.lineWidth=1.2*z;
     ctx.beginPath(); ctx.moveTo(sx+tw,sy+th/2-wh*0.5); ctx.lineTo(sx+tw/2,sy+th-wh*0.5); ctx.stroke();
+    if(gold){ ctx.strokeStyle=fw2; ctx.lineWidth=1.2*z;
+      ctx.beginPath(); ctx.moveTo(sx+tw-0.8*z,sy+th/2); ctx.lineTo(sx+tw-0.8*z,sy+th/2-wh); ctx.stroke(); }
+  }
+  // Amber LED strip at floor level for approval glass
+  if(gold){
+    const ledY=sy+th-wh+3*z;
+    const lg=ctx.createLinearGradient(sx,ledY,sx+tw/2,ledY);
+    lg.addColorStop(0,'rgba(255,200,60,0)'); lg.addColorStop(0.3,'rgba(255,200,60,0.65)'); lg.addColorStop(0.7,'rgba(255,200,60,0.65)'); lg.addColorStop(1,'rgba(255,200,60,0)');
+    ctx.fillStyle=lg; ctx.globalAlpha=0.8;
+    ctx.fillRect(sx, ledY, tw/2, 2.5*z); ctx.globalAlpha=1;
   }
 }
 
@@ -362,8 +379,8 @@ const FMAP=[
   [12,5,'plant',{sz:0.9}],
   [10,5,'chair',{col:'#5a4010'}],[12,4,'chair',{col:'#5a4010'}],
   [10,4,'pendant',{}],[11,5,'pendant',{}],
-  // Approval glass walls
-  [13,4,'glass',{side:'left'}],[13,5,'glass',{side:'left'}],[13,6,'glass',{side:'left'}],
+  // Approval glass walls — gold brass frames per reference 08
+  [13,4,'glass',{side:'left',gold:true}],[13,5,'glass',{side:'left',gold:true}],[13,6,'glass',{side:'left',gold:true}],
 
   // Publishing (gx=14,gy=0-6)
   [14,0,'desk',{col:C.desk_white,s:0.78}],[14,0,'chair',{col:'#2a4a3a'}],[14,0,'pendant',{}],
@@ -399,7 +416,7 @@ function drawFurnitureItem(ctx,gx,gy,type,params,cam){
     case 'pendant':         drawPendant(ctx,sx,sy,tw,th,cam); break;
     case 'server':          drawServerRack(ctx,sx,sy,tw,th,cam); break;
     case 'roundtable':      drawRoundTable(ctx,sx,sy,tw,th,cam,params.amber); break;
-    case 'glass':           drawGlass(ctx,sx,sy,tw,th,cam,params.side||'left'); break;
+    case 'glass':           drawGlass(ctx,sx,sy,tw,th,cam,params.side||'left',params.gold||false); break;
     case 'window':          drawWindow(ctx,sx,sy,tw,th,cam); break;
     case 'pinboard':        drawPinBoard(ctx,sx,sy,tw,th,cam); break;
     case 'corridor-arrow':  drawCorridorArrow(ctx,sx,sy,tw,th,cam,params.dir||'right'); break;
@@ -587,6 +604,7 @@ function drawAgent(ctx,cx,cy,agent,cam,t){
   const isSuccess = simState==='success';
   const isWalk    = agent._walking||simState==='walking';
   const isSched   = st==='scheduled';
+  const isPublishing = isWork&&!isWalk&&agent._stationKey==='publishing';
   const isSeated  = (isWork&&!isWalk) && (
     agent._stationKey==='research'||agent._stationKey==='strategy'||
     agent._stationKey==='writing'||agent._stationKey==='qa_seo'||
@@ -621,6 +639,16 @@ function drawAgent(ctx,cx,cy,agent,cam,t){
     const g=ctx.createRadialGradient(bx,by,0,bx,by,ar);
     g.addColorStop(0,ac); g.addColorStop(1,'rgba(0,0,0,0)');
     ctx.fillStyle=g; ctx.beginPath(); ctx.ellipse(bx,by,ar,ar*0.50,0,0,Math.PI*2); ctx.fill();
+  }
+
+  // Publishing green body outline (reference 09)
+  if(isPublishing){
+    const go=`rgba(34,197,94,${0.55+pulse*0.30})`;
+    ctx.shadowColor='#22c55e'; ctx.shadowBlur=10*z;
+    ctx.strokeStyle=go; ctx.lineWidth=3.5*z; ctx.lineCap='round';
+    // Outline torso shape
+    ctx.beginPath(); ctx.roundRect(bx-BW/2-3*z,by-BH/4-3*z,BW+6*z,BH*0.74+6*z,8*z); ctx.stroke();
+    ctx.shadowBlur=0;
   }
 
   if(isSeated){
@@ -727,13 +755,28 @@ function drawAgent(ctx,cx,cy,agent,cam,t){
   ctx.strokeStyle=dk(C.skin[skinI],-22); ctx.lineWidth=z;
   ctx.beginPath(); ctx.arc(hx+1.5*z,hy+1.5*z,1.4*z,0.5,Math.PI+0.2); ctx.stroke();
 
-  // ── HALO ─────────────────────────────────────────────────────────
-  const haloY=hy-HR-6*z, haloRx=HR*1.6;
-  const ha=isWork||isAppr||isSuccess?0.85+pulse*0.12:0.38+pulse*0.06;
-  ctx.strokeStyle=haloC; ctx.lineWidth=3.5*z; ctx.globalAlpha=ha;
-  ctx.beginPath(); ctx.ellipse(hx,haloY,haloRx,haloRx*0.27,0,0,Math.PI*2); ctx.stroke();
-  ctx.lineWidth=10*z; ctx.globalAlpha=(isWork||isAppr||isSuccess?0.20:0.05)*pulse;
-  ctx.beginPath(); ctx.ellipse(hx,haloY,haloRx,haloRx*0.27,0,0,Math.PI*2); ctx.stroke();
+  // ── HALO — 3D torus (tube ring, per reference 01) ────────────────
+  // Rendered as a thick ellipse with inner/outer gradient to fake 3D depth
+  const haloY=hy-HR-7*z, haloRx=HR*1.65, haloRy=haloRx*0.28;
+  const haloTube=3.5*z; // tube cross-section half-width
+  const ha=isWork||isAppr||isSuccess?0.90+pulse*0.08:0.30+pulse*0.07;
+  ctx.globalAlpha=ha;
+  // Outer glow
+  if(isWork||isAppr||isSuccess){
+    ctx.strokeStyle=haloC; ctx.lineWidth=(haloTube*2+8)*z;
+    ctx.globalAlpha=(isWork||isAppr||isSuccess?0.16:0.04)*pulse;
+    ctx.beginPath(); ctx.ellipse(hx,haloY,haloRx,haloRy,0,0,Math.PI*2); ctx.stroke();
+  }
+  ctx.globalAlpha=ha;
+  // Tube body — bottom shadow half
+  ctx.strokeStyle=dk(haloC,-40); ctx.lineWidth=haloTube*2.8;
+  ctx.beginPath(); ctx.ellipse(hx,haloY,haloRx,haloRy,0,0,Math.PI); ctx.stroke();
+  // Tube body — top highlight half
+  ctx.strokeStyle=haloC; ctx.lineWidth=haloTube*2;
+  ctx.beginPath(); ctx.ellipse(hx,haloY,haloRx,haloRy,0,Math.PI,Math.PI*2); ctx.stroke();
+  // Inner shadow (makes it look hollow / thick)
+  ctx.strokeStyle='rgba(0,0,0,0.22)'; ctx.lineWidth=haloTube*0.9;
+  ctx.beginPath(); ctx.ellipse(hx,haloY,haloRx-haloTube*0.6,haloRy-haloTube*0.2,0,0,Math.PI*2); ctx.stroke();
   ctx.globalAlpha=1;
 
   // ── STATUS ICONS (no permanent floating label) ────────────────────
