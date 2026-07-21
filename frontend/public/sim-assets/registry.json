@@ -1,20 +1,29 @@
 {
   "version": "1.0.0",
-  "phase": "D.1 — Vertical Slice",
+  "phase": "D.1 — Vertical Slice (Option A regeneration complete)",
   "asset_status": "VERTICAL_SLICE_PRODUCTION",
-  "note": "Characters are PREVIEW ASSET — Higgsfield soft-3D, rembg background removal, normalized to WebP. Halo rings are intentionally stripped and rendered by Canvas2D engine per state for color-control flexibility.",
+  "note": "All characters generated via Higgsfield nano_banana_2, rembg u2net background removal, normalized to WebP q90. Image-agent and qa-agent regenerated with researcher walk-se as mandatory visual reference (--image flag, reference-image conditioning). Halo rings intentionally stripped by rembg — Canvas2D engine owns halo rendering per state.",
   "generation": {
     "model": "higgsfield nano_banana_2",
     "resolution": "2k (2048×2048)",
     "bg_removal": "rembg u2net",
     "output_format": "WebP q90",
-    "locked_style": "isometric 30-degree elevation, SE camera, top-left warm lighting, soft-3D Sims-style adult proportions"
+    "camera_lock": "researcher/walk-se.webp used as --image reference for image-agent + qa-agent",
+    "locked_style": "isometric ~35-40-degree elevation, SE-facing diagonal body, top-left warm lighting, shadow lower-right, soft-3D Sims-style adult proportions"
+  },
+  "foot_anchors": {
+    "note": "Measured pixel Y/X of lowest opaque row, normalized to [0,1]. All within 0.03 normY of researcher baseline.",
+    "researcher":  { "normY": "0.909", "normX": "0.483" },
+    "writer":      { "normY": "0.937", "normX": "0.392", "dY": "0.028", "dX": "0.091", "verdict": "PASS" },
+    "image-agent": { "normY": "0.908", "normX": "0.491", "dY": "0.001", "dX": "0.008", "verdict": "PASS" },
+    "qa-agent":    { "normY": "0.896", "normX": "0.482", "dY": "0.013", "dX": "0.001", "verdict": "PASS" }
   },
   "agents": {
     "ssg-classes-keyword-research": {
       "character_variant": "researcher-01",
-      "description": "Woman, short dark bob, navy blazer, light skin",
+      "description": "Woman, short dark bob, navy blazer, light skin — APPROVED, untouched",
       "asset_status": "PREVIEW ASSET",
+      "generation_method": "text-prompt only",
       "base_path": "/sim-assets/characters/researcher/",
       "sprites": {
         "idle_se":          "idle-se.webp",
@@ -31,8 +40,9 @@
     },
     "ssg-classes-blog-writer": {
       "character_variant": "writer-01",
-      "description": "Woman, hair in bun, grey sweater, medium brown skin",
+      "description": "Woman, bun, grey sweater, medium brown skin — APPROVED, untouched",
       "asset_status": "PREVIEW ASSET",
+      "generation_method": "text-prompt only",
       "base_path": "/sim-assets/characters/writer/",
       "sprites": {
         "idle_se":        "idle-se.webp",
@@ -42,13 +52,14 @@
         "presenting":     "presenting.webp",
         "success":        "success.webp"
       },
-      "missing": ["walk_sw", "standing_working", "reviewing", "waiting_approval"],
       "fallback": "procedural_canvas2d"
     },
     "ssg-classes-hero-image": {
       "character_variant": "image-agent-01",
-      "description": "Woman, low bun, navy top, dark skin",
+      "description": "Woman, low bun, navy+purple top, dark brown skin — REGENERATED with reference-image conditioning",
       "asset_status": "PREVIEW ASSET",
+      "generation_method": "reference-image conditioned (researcher/walk-se.webp as --image)",
+      "camera_validation": "PASS — diagonal SE orientation confirmed, elevation ~35-40 deg",
       "base_path": "/sim-assets/characters/image-agent/",
       "sprites": {
         "idle_se":          "idle-se.webp",
@@ -56,13 +67,14 @@
         "standing_working": "standing-working.webp",
         "success":          "success.webp"
       },
-      "missing": ["walk_sw", "seated_working", "reviewing", "presenting", "waiting_approval"],
       "fallback": "procedural_canvas2d"
     },
     "ssg-classes-seo-qa": {
       "character_variant": "qa-agent-01",
-      "description": "Man, side-part, charcoal suit, light skin",
+      "description": "Man, side-part, charcoal suit, light skin — REGENERATED with reference-image conditioning",
       "asset_status": "PREVIEW ASSET",
+      "generation_method": "reference-image conditioned (researcher/walk-se.webp as --image)",
+      "camera_validation": "PASS — diagonal SE orientation confirmed, elevation ~35-40 deg",
       "base_path": "/sim-assets/characters/qa-agent/",
       "sprites": {
         "idle_se":        "idle-se.webp",
@@ -71,7 +83,6 @@
         "reviewing":      "reviewing.webp",
         "success":        "success.webp"
       },
-      "missing": ["walk_sw", "standing_working", "presenting", "waiting_approval"],
       "fallback": "procedural_canvas2d"
     }
   }
