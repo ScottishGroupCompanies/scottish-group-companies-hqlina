@@ -32,7 +32,8 @@ const PRESETS = {
   approval:   { x: 44,   y: -504, zoom: 1.55, label: 'Approval Room', key: '4' },
   //               center gx=14,gy=1 → x=640-(13)*99.2=-649, y=290-(15)*49.6=-454
   publishing: { x: -649, y: -454, zoom: 1.55, label: 'Publishing',    key: '5' },
-  active:     { x: 476,  y: 14,   zoom: 0.72, label: 'Active Agents', key: '6' },
+  //               center occupied working agents automatically
+  active:     { x: 476,  y: 14,   zoom: 0.85, label: 'Active Agents', key: '6' },
 };
 
 /* ── Camera lerp hook ──────────────────────────────────────────── */
@@ -163,7 +164,59 @@ function AgentDrawer({ agent, onClose, onAssign }) {
   );
 }
 
-/* ── Agent name badges — hover + active states only ────────────── */
+/* ── Deliverable Inspector Drawer ───────────────────────────────── */
+function DeliverableDrawer({ item, onClose }) {
+  if (!item) return null;
+  const published = item.status === 'published' || item.status === 'PUBLISHED';
+  const Row = ({ label, value, link }) => {
+    if (!value && value !== 0) return null;
+    return (
+      <div style={{ display:'flex', justifyContent:'space-between', gap:12, padding:'5px 0', borderBottom:'1px solid #0d1f3c', fontSize:12 }}>
+        <span style={{ color:'#475569', flexShrink:0 }}>{label}</span>
+        {link
+          ? <a href={link} target="_blank" rel="noreferrer" style={{ color:'#3b82f6', textAlign:'right', maxWidth:200, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', textDecoration:'none' }}>{value}</a>
+          : <span style={{ color:'#cbd5e1', textAlign:'right', maxWidth:200, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{value}</span>
+        }
+      </div>
+    );
+  };
+  return (
+    <div style={{ position:'absolute', top:0, right:0, width:320, height:'100%', background:'rgba(5,11,24,.97)', borderLeft:'1px solid #1e3a5f', display:'flex', flexDirection:'column', zIndex:50 }}>
+      <div style={{ padding:'16px 18px', borderBottom:'1px solid #1e3a5f', display:'flex', alignItems:'center', gap:12 }}>
+        <div style={{ fontSize:22 }}>{item._icon || '📄'}</div>
+        <div style={{ flex:1, minWidth:0 }}>
+          <div style={{ fontSize:13, fontWeight:700, color:'#f1f5f9', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{item.title || item.filename || 'Output'}</div>
+          <div style={{ marginTop:4, display:'inline-flex', alignItems:'center', gap:5, fontSize:10, fontWeight:700, padding:'2px 8px', borderRadius:20, background: published ? 'rgba(16,185,129,0.18)' : 'rgba(202,160,64,0.18)', color: published ? '#10b981' : '#b08020' }}>
+            <span style={{ width:5, height:5, borderRadius:'50%', background: published ? '#10b981' : '#b08020' }} />
+            {published ? 'PUBLISHED' : 'DRAFT'}
+          </div>
+        </div>
+        <button onClick={onClose} style={{ background:'none', border:'none', color:'#475569', fontSize:18, cursor:'pointer', padding:4 }}>✕</button>
+      </div>
+      <div style={{ flex:1, overflowY:'auto', padding:'14px 18px' }}>
+        <Row label="Agent"         value={item.agent || item.responsible_agent} />
+        <Row label="Type"          value={item.type} />
+        <Row label="Workflow"      value={item.workflow} />
+        <Row label="Completed"     value={item.completed_at ? new Date(item.completed_at).toLocaleString() : item.date} />
+        <Row label="QA status"     value={item.qa_status || item.qa} />
+        <Row label="File"          value={item.filename} />
+      </div>
+      <div style={{ padding:'12px 18px', borderTop:'1px solid #1e3a5f', display:'flex', flexWrap:'wrap', gap:8 }}>
+        {item.output_url && (
+          <a href={item.output_url} target="_blank" rel="noreferrer" style={{ background:'#1e3a5f', border:'none', borderRadius:7, color:'#93c5fd', fontSize:11, padding:'7px 14px', cursor:'pointer', textDecoration:'none', fontWeight:600 }}>Open Output ↗</a>
+        )}
+        {item.published_url && (
+          <a href={item.published_url} target="_blank" rel="noreferrer" style={{ background:'#064e3b', border:'none', borderRadius:7, color:'#6ee7b7', fontSize:11, padding:'7px 14px', cursor:'pointer', textDecoration:'none', fontWeight:600 }}>View Published ↗</a>
+        )}
+        {item.report_url && (
+          <a href={item.report_url} target="_blank" rel="noreferrer" style={{ background:'#1d4ed8', border:'none', borderRadius:7, color:'#fff', fontSize:11, padding:'7px 14px', cursor:'pointer', textDecoration:'none', fontWeight:600 }}>View Report ↗</a>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
 function AgentBadges({ agents, cam, canvasRect, onSelect }) {
   const [hoverId, setHoverId] = useState(null);
   if (!canvasRect) return null;
@@ -303,6 +356,7 @@ export default function HQSimulatorView() {
   const [cam, setCam]           = useCameraLerp();
   const [preset, setPreset]     = useState('full');
   const [selected, setSelected] = useState(null);
+  const [selectedDel, setSelectedDel] = useState(null);
   const [assignTarget, setAssign] = useState(null);
   const [canvasRect, setRect]   = useState(null);
   const [canvasOk, setCanvasOk] = useState(true);
@@ -391,8 +445,13 @@ export default function HQSimulatorView() {
         )}
 
         {/* Agent inspector drawer */}
-        {selected && (
+        {selected && !selectedDel && (
           <AgentDrawer agent={selected} onClose={() => setSelected(null)} onAssign={a => { setAssign(a); setSelected(null); }} />
+        )}
+
+        {/* Deliverable inspector drawer */}
+        {selectedDel && (
+          <DeliverableDrawer item={selectedDel} onClose={() => setSelectedDel(null)} />
         )}
 
         {/* Camera hint (initial) */}

@@ -1,6 +1,6 @@
 /**
- * stationMap.js — Agent home positions and task→zone routing.
- * All coordinates match the new 16×10 floorPlan.js grid.
+ * stationMap.js — Agent home positions, task→zone routing, slot spread.
+ * All coordinates match the 16×9 floorPlan.js grid.
  */
 
 /** Primary agent home stations */
@@ -35,63 +35,70 @@ export const WORKER_HOME = {
   'pfwks-video-producer':           { gx: 5,  gy: 5,  initials: '🎬', color: '#8b5cf6', label: 'Video'            },
 };
 
-/** Named target stations for task routing */
-export const NAMED_STATIONS = {
-  research:      { gx: 2,  gy: 1  },
-  strategy:      { gx: 3,  gy: 1  },
-  writing:       { gx: 5,  gy: 1  },
-  image_studio:  { gx: 7,  gy: 1  },
-  qa_seo:        { gx: 11, gy: 1  },
-  qa_editorial:  { gx: 12, gy: 1  },
-  approval:      { gx: 12, gy: 5  },
-  publishing:    { gx: 14, gy: 1  },
-  deliverables:  { gx: 15, gy: 2  },
-  web_dev:       { gx: 9,  gy: 1  },
-  collab:        { gx: 3,  gy: 4  },
-  troubleshoot:  { gx: 8,  gy: 5  },
-  director:      { gx: 1,  gy: 1  },
-  pfw_writing:   { gx: 0,  gy: 5  },
-  pfw_social:    { gx: 2,  gy: 5  },
-  server:        { gx: 1,  gy: 8  },
+/**
+ * STATION_SLOTS — ordered list of actual tile positions per station.
+ * Multiple agents targeting the same station walk to different desks,
+ * preventing clustering on one tile. Slot 0 is the "primary" position.
+ */
+export const STATION_SLOTS = {
+  research:      [{gx:2,gy:1},{gx:3,gy:0},{gx:2,gy:0},{gx:4,gy:0}],
+  strategy:      [{gx:3,gy:1},{gx:3,gy:0}],
+  writing:       [{gx:5,gy:1},{gx:5,gy:0},{gx:6,gy:0}],
+  image_studio:  [{gx:7,gy:0},{gx:7,gy:1}],
+  qa_seo:        [{gx:11,gy:0},{gx:11,gy:1}],
+  qa_editorial:  [{gx:12,gy:0},{gx:12,gy:1}],
+  approval:      [{gx:12,gy:5},{gx:11,gy:4},{gx:11,gy:5},{gx:10,gy:5}],
+  publishing:    [{gx:14,gy:1},{gx:14,gy:0},{gx:14,gy:4}],
+  deliverables:  [{gx:15,gy:2},{gx:15,gy:1}],
+  web_dev:       [{gx:9,gy:0},{gx:9,gy:1},{gx:10,gy:0}],
+  collab:        [{gx:3,gy:4},{gx:2,gy:4},{gx:4,gy:4},{gx:5,gy:4}],
+  troubleshoot:  [{gx:8,gy:5},{gx:9,gy:5},{gx:8,gy:4},{gx:9,gy:4}],
+  director:      [{gx:1,gy:1},{gx:0,gy:2}],
+  pfw_writing:   [{gx:0,gy:5},{gx:1,gy:5},{gx:2,gy:5}],
+  pfw_social:    [{gx:2,gy:5},{gx:3,gy:5},{gx:4,gy:5}],
+  server:        [{gx:1,gy:8},{gx:0,gy:8},{gx:3,gy:8}],
 };
 
+/** Default named target (first slot) — kept for backward compat */
+export const NAMED_STATIONS = Object.fromEntries(
+  Object.entries(STATION_SLOTS).map(([k, slots]) => [k, slots[0]])
+);
+
 /**
- * Given agent status + task details, return target station.
- * Returns null = stay at home station.
+ * Resolve target station key + default position from agent state.
+ * Returns { key: string, gx, gy } or null (idle → home).
  */
-export function resolveTargetStation(agentId, status, stage, taskType) {
+export function resolveTargetInfo(agentId, status, stage, taskType) {
   const s   = (status   || '').toLowerCase().replace(' ','_');
   const stg = (stage    || '').toLowerCase();
   const tt  = (taskType || '').toLowerCase();
 
-  if (s === 'blocked' || s === 'failed')           return NAMED_STATIONS.troubleshoot;
-  if (s === 'waiting_approval' || s === 'needs_approval'
-      || stg.includes('approval') || stg.includes('manual publish'))
-                                                   return NAMED_STATIONS.approval;
+  let key = null;
 
-  if (s === 'working' || s === 'active') {
-    if (stg.includes('keyword') || tt.includes('keyword') || tt.includes('research'))
-      return NAMED_STATIONS.research;
-    if (stg.includes('strateg') || tt.includes('strateg') || tt.includes('brief'))
-      return NAMED_STATIONS.strategy;
-    if (stg.includes('writ')   || tt.includes('blog')   || tt.includes('writ'))
-      return NAMED_STATIONS.writing;
-    if (stg.includes('image')  || stg.includes('higgsfield') || tt.includes('image'))
-      return NAMED_STATIONS.image_studio;
-    if (stg.includes('seo qa') || tt.includes('seo qa'))
-      return NAMED_STATIONS.qa_seo;
-    if (stg.includes('editorial') || stg.includes('qa'))
-      return NAMED_STATIONS.qa_editorial;
-    if (stg.includes('publish') || tt.includes('publish'))
-      return NAMED_STATIONS.publishing;
-    if (tt.includes('web') || tt.includes('build') || tt.includes('deploy'))
-      return NAMED_STATIONS.web_dev;
-    if (tt.includes('report') || tt.includes('deliverable'))
-      return NAMED_STATIONS.deliverables;
-    if (tt.includes('social') || tt.includes('facebook') || tt.includes('instagram'))
-      return NAMED_STATIONS.pfw_social;
-    return NAMED_STATIONS.collab;
+  if (s === 'blocked' || s === 'failed')                                           key = 'troubleshoot';
+  else if (s === 'waiting_approval' || s === 'needs_approval'
+      || stg.includes('approval') || stg.includes('manual publish'))               key = 'approval';
+  else if (s === 'working' || s === 'active') {
+    if      (stg.includes('keyword') || tt.includes('keyword') || tt.includes('research')) key = 'research';
+    else if (stg.includes('strateg') || tt.includes('strateg') || tt.includes('brief'))    key = 'strategy';
+    else if (stg.includes('writ')    || tt.includes('blog')    || tt.includes('writ'))     key = 'writing';
+    else if (stg.includes('image')   || stg.includes('higgsfield') || tt.includes('image'))key = 'image_studio';
+    else if (stg.includes('seo qa')  || tt.includes('seo qa'))                             key = 'qa_seo';
+    else if (stg.includes('editorial') || stg.includes('qa'))                              key = 'qa_editorial';
+    else if (stg.includes('publish') || tt.includes('publish'))                            key = 'publishing';
+    else if (tt.includes('web') || tt.includes('build') || tt.includes('deploy'))          key = 'web_dev';
+    else if (tt.includes('report') || tt.includes('deliverable'))                          key = 'deliverables';
+    else if (tt.includes('social') || tt.includes('facebook') || tt.includes('instagram')) key = 'pfw_social';
+    else                                                                                    key = 'collab';
   }
 
-  return null; // idle/scheduled → home station
+  if (!key) return null;
+  const pos = STATION_SLOTS[key]?.[0] || NAMED_STATIONS[key];
+  return pos ? { key, ...pos } : null;
+}
+
+/** Legacy shim used by existing code */
+export function resolveTargetStation(agentId, status, stage, taskType) {
+  const info = resolveTargetInfo(agentId, status, stage, taskType);
+  return info ? { gx: info.gx, gy: info.gy } : null;
 }
