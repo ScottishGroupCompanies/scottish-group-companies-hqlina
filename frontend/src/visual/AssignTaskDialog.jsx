@@ -26,6 +26,19 @@ const PRIORITY_CHOICES = [
   { value: 'high',   label: 'High (P10)' },
 ];
 
+const TASK_TYPE_CHOICES = [
+  { value: 'research',          label: 'Research' },
+  { value: 'blog_writing',      label: 'Blog writing' },
+  { value: 'social_post',       label: 'Social post' },
+  { value: 'image_generation',  label: 'Image generation' },
+  { value: 'video_production',  label: 'Video production' },
+  { value: 'website_update',    label: 'Website update' },
+  { value: 'seo',               label: 'SEO' },
+  { value: 'qa_review',         label: 'QA review' },
+  { value: 'publish',           label: 'Publish' },
+  { value: 'general',           label: 'General task' },
+];
+
 const APPROVAL_CHOICES = [
   { value: 'none',       label: 'None — auto-run' },
   { value: 'brand_lead', label: 'Brand lead approval' },
@@ -44,13 +57,16 @@ export default function AssignTaskDialog({
     company: '',
     title: '',
     instructions: '',
+    task_type: 'general',
     priority: 'normal',
     due_at: '',
     model: '',
     approval_required: false,
     approval_level: 'none',
     files: '',
+    related_urls: '',
     output_destination: '',
+    publish_destination: '',
   });
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);  // success | error
@@ -71,10 +87,15 @@ export default function AssignTaskDialog({
     setSubmitting(true);
     setError(null);
     try {
+      const body = {
+        ...form,
+        related_urls: (form.related_urls || '')
+          .split(/[\n,]+/).map(s => s.trim()).filter(Boolean),
+      };
       const res = await fetch('/api/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify(body),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
@@ -139,6 +160,11 @@ export default function AssignTaskDialog({
               <Field label="Task title">
                 <input style={{ width: '100%' }} value={form.title} onChange={e => update('title', e.target.value)} required minLength={3} />
               </Field>
+              <Field label="Task type">
+                <select style={{ width: '100%' }} value={form.task_type} onChange={e => update('task_type', e.target.value)}>
+                  {TASK_TYPE_CHOICES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </select>
+              </Field>
               <Field label="Detailed instructions">
                 <textarea style={{ width: '100%', minHeight: 100 }} value={form.instructions} onChange={e => update('instructions', e.target.value)} />
               </Field>
@@ -175,8 +201,14 @@ export default function AssignTaskDialog({
               <Field label="Related context / files">
                 <textarea style={{ width: '100%', minHeight: 60 }} value={form.files} onChange={e => update('files', e.target.value)} placeholder="Paths, links, references…" />
               </Field>
+              <Field label="Related URLs (one per line)">
+                <textarea style={{ width: '100%', minHeight: 50 }} value={form.related_urls} onChange={e => update('related_urls', e.target.value)} placeholder="https://example.com/article1&#10;https://example.com/article2" />
+              </Field>
               <Field label="Output destination">
-                <input style={{ width: '100%' }} value={form.output_destination} onChange={e => update('output_destination', e.target.value)} placeholder="e.g. sgc-workspace/picture-framing-workshop/drafts/" />
+                <input style={{ width: '100%' }} value={form.output_destination} onChange={e => update('output_destination', e.target.value)} placeholder="e.g. pfw-blog, sgc-workspace/picture-framing-workshop/drafts/" />
+              </Field>
+              <Field label="Publish destination">
+                <input style={{ width: '100%' }} value={form.publish_destination} onChange={e => update('publish_destination', e.target.value)} placeholder="e.g. pictureframingworkshop.com/blog/…" />
               </Field>
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>

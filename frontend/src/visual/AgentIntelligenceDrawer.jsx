@@ -6,7 +6,8 @@
 import { useState } from 'react';
 
 const API = 'http://127.0.0.1:8765';
-const TOKEN = 'hq-local-1a6c3af0bb1e4b61';
+// TOKEN intentionally omitted — write endpoints disabled in Phase G read-only slice.
+// Actions requiring auth must go through a server-side proxy (Phase G.2+).
 
 function Row({ label, value, mono }) {
   if (!value && value !== 0) return null;
@@ -45,13 +46,9 @@ export default function AgentIntelligenceDrawer({ target, onClose, onAssignTask 
   const isWorker = !!target.role_type; // pipeline worker vs primary agent
 
   async function callAction(url, method='POST') {
-    setBusy(true); setActionMsg(null);
-    try {
-      const r = await fetch(url, { method, headers:{ Authorization:`Bearer ${TOKEN}` } });
-      const d = await r.json().catch(()=>({}));
-      setActionMsg(r.ok ? '✓ Done' : `✗ ${d.detail || r.status}`);
-    } catch(e) { setActionMsg(`✗ ${e.message}`); }
-    finally { setBusy(false); }
+    // Write actions disabled in Phase G read-only slice.
+    // Requires server-side proxy with auth (Phase G.2+).
+    setActionMsg('⊡ Write actions not available in read-only mode');
   }
 
   const statusColor = {

@@ -430,9 +430,11 @@ function drawFurnitureItem(ctx,gx,gy,type,params,cam){
 }
 
 /* ── Zone labels ─────────────────────────────────────────────────── */
-function drawZoneLabels(ctx,cam){
+function drawZoneLabels(ctx,cam,filterSet){
   if(cam.zoom<0.44) return;
   for(const [zone,center]of Object.entries(ZONE_CENTERS)){
+    // When filterSet is provided, only draw matching zones
+    if(filterSet && !filterSet.has(zone)) continue;
     const info=ZONES[zone]; if(!info?.label) continue;
     const tw=TILE_W*cam.zoom,th=TILE_H*cam.zoom;
     const {sx,sy}=worldToScreen(center.gx,center.gy,cam);
@@ -610,7 +612,7 @@ function drawOutfit(ctx,bx,by,BW,BH,suit,outfitStyle,z){
  *
  * Returns true when the sprite was drawn; false → fallback to drawAgent().
  */
-function drawSpriteAgent(ctx, cx, cy, agent, cam, t) {
+function drawSpriteAgent(ctx, cx, cy, agent, cam, t, vsOnly=false) {
   const reg  = SPRITE_REGISTRY[agent.id];
   if (!reg) return false;
 
@@ -624,7 +626,8 @@ function drawSpriteAgent(ctx, cx, cy, agent, cam, t) {
   if (!img?.complete || img.naturalWidth === 0) return false;   // loading → procedural fallback
 
   const z    = cam.zoom;
-  const dim  = SPRITE_SCALE * z;           // rendered square size
+  const charScale = reg.char_scale || 1;   // per-character scale normalization
+  const dim  = SPRITE_SCALE * z * charScale;  // rendered square size (normalized)
   const nf   = reg.norm_foot;
   const sim  = agent._simState;
   const isSeated = pose.anchor === 'seat';
@@ -674,6 +677,37 @@ function drawSpriteAgent(ctx, cx, cy, agent, cam, t) {
   }
   ctx.drawImage(img, drawX, drawY + totalBob, dim, dim);
   ctx.restore();
+
+  // ── DEBUG OVERLAY (vsOnly mode) ────────────────────────────────────────────
+  // Shows sprite bounds, foot anchor, seat anchor for visual QA
+  if (vsOnly) {
+    const oz = cam.zoom;
+    // Sprite canvas bounds (cyan dashed)
+    ctx.strokeStyle = 'cyan'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+    ctx.strokeRect(drawX, drawY + totalBob, dim, dim);
+    ctx.setLineDash([]);
+    
+    // Foot anchor point (magenta dot at cy — the tile floor)
+    ctx.fillStyle = '#ff00ff';
+    ctx.beginPath(); ctx.arc(cx, cy, 4 * oz, 0, Math.PI * 2); ctx.fill();
+    ctx.font = `${8 * oz}px monospace`; ctx.textAlign = 'left';
+    ctx.fillText('foot', cx + 6 * oz, cy + 3 * oz);
+    
+    // If seated, show seat anchor
+    if (isSeated) {
+      const seatY = cy - SEAT_LIFT * dim;
+      ctx.fillStyle = '#00ff00';
+      ctx.beginPath(); ctx.arc(cx, seatY, 4 * oz, 0, Math.PI * 2); ctx.fill();
+      ctx.fillText('seat', cx + 6 * oz, seatY + 3 * oz);
+    }
+    
+    // Label with scale info
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.fillRect(drawX, drawY + totalBob + dim - 14 * oz, dim, 14 * oz);
+    ctx.fillStyle = '#fff'; ctx.font = `${7 * oz}px monospace`; ctx.textAlign = 'center';
+    ctx.fillText(`scale:${charScale.toFixed(2)} dim:${dim.toFixed(0)}`, cx, drawY + totalBob + dim - 4 * oz);
+  }
+
   // ── Procedural halo — only when sprite's halo was stripped ───────────────
   if (!isBakedHalo) {
     const HR = 13 * z;
@@ -950,7 +984,7 @@ function drawBackground(ctx,W,H){
 }
 
 /* ── Main render ─────────────────────────────────────────────────── */
-export function renderWorld(canvas,agents,deliverables,approvals,cam,t){
+export function renderWorld(canvas,agents,deliverables,approvals,cam,t,vsOnly=false){
   if(!cam||!isFinite(cam.x)||!isFinite(cam.y)||!isFinite(cam.zoom)||cam.zoom<=0) return;
 
   const ctx=canvas.getContext('2d');
@@ -960,10 +994,22 @@ export function renderWorld(canvas,agents,deliverables,approvals,cam,t){
   ctx.clearRect(0,0,W,H);
   drawBackground(ctx,W,H);
 
-  // PASS 1 — floors
+  // VS-only zones (Phase D.2A isolation)
+  const VS_ZONES = new Set(['research','writing','image','qa','approval']);
+
+  // PASS 1 — floors (dim non-VS zones when vsOnly)
   for(let gy=0;gy<GRID_H;gy++)
-    for(let gx=0;gx<GRID_W;gx++)
-      if(GRID[gy]?.[gx]) drawFloor(ctx,gx,gy,cam);
+    for(let gx=0;gx<GRID_W;gx++){
+      if(!GRID[gy]?.[gx]) continue;
+      const zone = getZone(gx,gy);
+      if(vsOnly && !VS_ZONES.has(zone)){
+        ctx.globalAlpha = 0.18;
+        drawFloor(ctx,gx,gy,cam);
+        ctx.globalAlpha = 1;
+      }else{
+        drawFloor(ctx,gx,gy,cam);
+      }
+    }
 
   // PASS 2 — back walls (northernmost tile of each zone column only)
   const zoneMinGy={};
@@ -977,45 +1023,68 @@ export function renderWorld(canvas,agents,deliverables,approvals,cam,t){
   for(const [key,gy]of Object.entries(zoneMinGy)){
     const gx=parseInt(key.split('_').pop());
     const zone=key.slice(0,key.lastIndexOf('_'));
-    if(zone!=='corridor') drawBackWall(ctx,gx,gy,cam,zone);
+    if(zone!=='corridor'){
+      if(vsOnly && !VS_ZONES.has(zone)){
+        ctx.globalAlpha = 0.18;
+        drawBackWall(ctx,gx,gy,cam,zone);
+        ctx.globalAlpha = 1;
+      }else{
+        drawBackWall(ctx,gx,gy,cam,zone);
+      }
+    }
   }
 
-  // PASS 3 — workflow arrows
-  if(cam.zoom>0.48) drawWorkflowArrows(ctx,cam,t);
+  // PASS 3 — workflow arrows (hide in vsOnly mode for cleaner view)
+  if(!vsOnly && cam.zoom>0.48) drawWorkflowArrows(ctx,cam,t);
 
-  // PASS 4 — furniture (painter-sorted by gy)
+  // PASS 4 — furniture (painter-sorted by gy, dim non-VS)
   const byRow={};
   for(const item of FMAP){const gy=item[1];(byRow[gy]||(byRow[gy]=[])).push(item);}
   for(const gy of Object.keys(byRow).map(Number).sort((a,b)=>a-b)){
     for(const [gx,gy2,type,params] of byRow[gy]){
-      try{ drawFurnitureItem(ctx,gx,gy2,type,params||{},cam); }
-      catch(e){ /* never let one item break the pass */ }
+      try{
+        const zone = getZone(gx, gy2);
+        if(vsOnly && !VS_ZONES.has(zone)){
+          ctx.globalAlpha = 0.18;
+          drawFurnitureItem(ctx,gx,gy2,type,params||{},cam);
+          ctx.globalAlpha = 1;
+        }else{
+          drawFurnitureItem(ctx,gx,gy2,type,params||{},cam);
+        }
+      }catch(e){ /* never let one item break the pass */ }
     }
   }
 
-  // PASS 5 — zone labels (front row, avoids agents at gy=0/1)
-  drawZoneLabels(ctx,cam);
+  // PASS 5 — zone labels (show only VS zones when vsOnly)
+  if(!vsOnly){
+    drawZoneLabels(ctx,cam);
+  }else{
+    drawZoneLabels(ctx,cam,VS_ZONES);
+  }
 
-  // PASS 6 — approval card + deliverables
-  drawApprovalCard(ctx,approvals,cam,t);
-  drawDeliverables(ctx,deliverables,cam);
+  // PASS 6 — approval card + deliverables (hide in vsOnly)
+  if(!vsOnly){
+    drawApprovalCard(ctx,approvals,cam,t);
+    drawDeliverables(ctx,deliverables,cam);
+  }
 
   // PASS 7 — agents (painter-sorted by iso depth)
-  // Hide idle pipeline workers at global zoom to reduce visual cluster
+  // In vsOnly mode: show ONLY VS_AGENT_IDS, hide everyone else
   const WORKER_HIDE_ZOOM=0.78;
   const sorted=[...agents]
     .filter(a=>a._gy!=null&&a._gx!=null)
+    .filter(a=>!vsOnly || VS_AGENT_IDS.has(a.id))
     .sort((a,b)=>(a._gy+a._gx*0.01)-(b._gy+b._gx*0.01));
 
   for(const agent of sorted){
-    if(cam.zoom<WORKER_HIDE_ZOOM&&agent._isWorker&&
+    if(!vsOnly && cam.zoom<WORKER_HIDE_ZOOM&&agent._isWorker&&
        (agent.status==='idle'||agent.status==='IDLE')&&!agent._walking) continue;
     const {sx:acx,sy:acy}=charScreenPos(agent._gx,agent._gy,cam);
     if(!isFinite(acx)||!isFinite(acy)) continue;
     if(acx<-90*cam.zoom||acx>W+90*cam.zoom) continue;
     if(acy<-150*cam.zoom||acy>H+60*cam.zoom) continue;
     try{
-      const spriteDrawn = VS_AGENT_IDS.has(agent.id) && drawSpriteAgent(ctx,acx,acy,agent,cam,t);
+      const spriteDrawn = VS_AGENT_IDS.has(agent.id) && drawSpriteAgent(ctx,acx,acy,agent,cam,t,vsOnly);
       if (!spriteDrawn) drawAgent(ctx,acx,acy,agent,cam,t);
     }catch(e){
       ctx.fillStyle=agent.color||'#4f46e5'; ctx.globalAlpha=0.8;

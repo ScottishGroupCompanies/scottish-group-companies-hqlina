@@ -31,6 +31,21 @@ export const SEAT_LIFT = 0.20;
 /** Rendered sprite canvas size at zoom = 1, in CSS pixels. */
 export const SPRITE_SCALE = 75;
 
+/**
+ * Per-character scale multiplier to normalize visible head size.
+ * Measured visually — all source canvases are 2048x2048, but characters
+ * fill different amounts of the canvas.
+ * 
+ * Target: ~identical head diameter at zoom=1.
+ * Values tuned from debug overlay screenshot (Jul 21 2026).
+ */
+const CHAR_SCALE = {
+  'ssg-classes-keyword-research': 0.92,  // Was 0.82 → too small
+  'ssg-classes-blog-writer':      0.88,  // Was 1.00 → too large
+  'ssg-classes-hero-image':       0.90,  // Was 0.95 → slightly too large  
+  'ssg-classes-seo-qa':           0.90,  // Was 0.88 → slightly too small
+};
+
 // Stations where agents sit (for seated_working pose selection)
 export const SEATED_STATIONS = new Set(['research','strategy','writing','qa_seo','qa_editorial','publishing']);
 // Stations where agents stand at display (for standing_working pose selection)
@@ -40,6 +55,7 @@ export const SPRITE_REGISTRY = {
   'ssg-classes-keyword-research': {
     path:      BASE + 'researcher/',
     norm_foot: NORM_FOOT['ssg-classes-keyword-research'],
+    char_scale: CHAR_SCALE['ssg-classes-keyword-research'],
     poses: {
       idle_se:          { file: 'idle-se.webp',          anchor: 'foot', halo_source: 'canvas' },
       walk_se:          { file: 'walk-se.webp',           anchor: 'foot', halo_source: 'canvas' },
@@ -55,6 +71,7 @@ export const SPRITE_REGISTRY = {
   'ssg-classes-blog-writer': {
     path:      BASE + 'writer/',
     norm_foot: NORM_FOOT['ssg-classes-blog-writer'],
+    char_scale: CHAR_SCALE['ssg-classes-blog-writer'],
     poses: {
       idle_se:          { file: 'idle-se.webp',          anchor: 'foot', halo_source: 'canvas' },
       walk_se:          { file: 'walk-se.webp',           anchor: 'foot', halo_source: 'canvas' },
@@ -67,6 +84,7 @@ export const SPRITE_REGISTRY = {
   'ssg-classes-hero-image': {
     path:      BASE + 'image-agent/',
     norm_foot: NORM_FOOT['ssg-classes-hero-image'],
+    char_scale: CHAR_SCALE['ssg-classes-hero-image'],
     poses: {
       idle_se:          { file: 'idle-se.webp',          anchor: 'foot', halo_source: 'canvas' },
       walk_se:          { file: 'walk-se.webp',           anchor: 'foot', halo_source: 'canvas' },
@@ -77,6 +95,7 @@ export const SPRITE_REGISTRY = {
   'ssg-classes-seo-qa': {
     path:      BASE + 'qa-agent/',
     norm_foot: NORM_FOOT['ssg-classes-seo-qa'],
+    char_scale: CHAR_SCALE['ssg-classes-seo-qa'],
     poses: {
       idle_se:          { file: 'idle-se.webp',          anchor: 'foot', halo_source: 'canvas' },
       walk_se:          { file: 'walk-se.webp',           anchor: 'foot', halo_source: 'canvas' },

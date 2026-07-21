@@ -1,23 +1,46 @@
 import { useMemo, useState } from 'react';
 import TaskCard from '../components/TaskCard.jsx';
 import EmptyState from '../components/EmptyState.jsx';
-import ViewSelector from '../components/ViewSelector.jsx';
 import { relTime } from '../lib/format.js';
 
 const COLUMNS = [
-  { id: 'INBOX', label: 'Inbox' },
-  { id: 'READY', label: 'Ready' },
-  { id: 'WORKING', label: 'Running' },
+  { id: 'INBOX',          label: 'Inbox' },
+  { id: 'READY',          label: 'Ready' },
+  { id: 'WORKING',        label: 'Running' },
   { id: 'NEEDS_APPROVAL', label: 'Needs approval' },
-  { id: 'BLOCKED', label: 'Blocked' },
-  { id: 'COMPLETED', label: 'Completed' },
-  { id: 'FAILED', label: 'Failed' },
+  { id: 'BLOCKED',        label: 'Blocked' },
+  { id: 'COMPLETED',      label: 'Completed' },
+  { id: 'FAILED',         label: 'Failed' },
 ];
 
+// Maps assignee id → { team, company, parent }
+const WORKER_CONTEXT = {
+  // SSG Blog Team workers (skills under ssg-classes)
+  'ssg-classes-orchestrator':    { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-keyword-research':{ team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-content-strategist':{ team: 'SSG Blog Team',      company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-blog-writer':     { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-hero-image':      { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-seo-qa':          { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-editorial-qa':    { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-blog-publisher':  { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-reporting':       { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
+  // PFW Content & Publishing Team (subagents)
+  'pfwks-seo-creator':           { team: 'PFW Content Team',     company: 'PFW',          parent: 'picture-framing-brand-lead' },
+  'pfwks-hero-generator':        { team: 'PFW Content Team',     company: 'PFW',          parent: 'picture-framing-brand-lead' },
+  'pfwks-fb-poster':             { team: 'PFW Content Team',     company: 'PFW',          parent: 'picture-framing-brand-lead' },
+  'pfwks-ig-poster':             { team: 'PFW Content Team',     company: 'PFW',          parent: 'picture-framing-brand-lead' },
+  'pfwks-pin-poster':            { team: 'PFW Content Team',     company: 'PFW',          parent: 'picture-framing-brand-lead' },
+  'pfwks-video-producer':        { team: 'PFW Content Team',     company: 'PFW',          parent: 'picture-framing-brand-lead' },
+};
+
+function workerCtx(assignee) { return WORKER_CONTEXT[assignee] || null; }
+
 export default function TasksView({ tasks, onSelect, companyFilter, agents }) {
-  const [view, setView] = useState('kanban');
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState(null);
+  const [view, setView]               = useState('kanban');
+  const [search, setSearch]           = useState('');
+  const [statusFilter, setStatus]     = useState(null);
+  const [teamFilter, setTeamFilter]   = useState('');
 
   const companyByAgent = useMemo(() => {
     const m = new Map();
@@ -29,23 +52,26 @@ export default function TasksView({ tasks, onSelect, companyFilter, agents }) {
     return (tasks || []).filter(t => {
       if (statusFilter && t.status !== statusFilter) return false;
       if (companyFilter) {
-        const brand = companyByAgent.get(t.assignee);
-        if (!brand || !brand.toLowerCase().includes(companyFilter.toLowerCase())) return false;
+        const brand = companyByAgent.get(t.assignee) || workerCtx(t.assignee)?.company || '';
+        if (!brand?.toLowerCase().includes(companyFilter.toLowerCase())) return false;
+      }
+      if (teamFilter) {
+        const ctx = workerCtx(t.assignee);
+        if (!ctx?.team?.toLowerCase().includes(teamFilter.toLowerCase())) return false;
       }
       if (search) {
         const n = search.toLowerCase();
-        if (!t.title?.toLowerCase().includes(n) && !t.assignee?.toLowerCase().includes(n)) return false;
+        const ctx = workerCtx(t.assignee);
+        const hay = [t.title, t.assignee, ctx?.team, ctx?.company, ctx?.parent].join(' ').toLowerCase();
+        if (!hay.includes(n)) return false;
       }
       return true;
     });
-  }, [tasks, statusFilter, search, companyFilter, companyByAgent]);
+  }, [tasks, statusFilter, search, companyFilter, teamFilter, companyByAgent]);
 
   const byColumn = useMemo(() => {
     const map = new Map(COLUMNS.map(c => [c.id, []]));
-    for (const t of filtered) {
-      const col = map.has(t.status) ? t.status : 'INBOX';
-      map.get(col).push(t);
-    }
+    for (const t of filtered) map.get(map.has(t.status) ? t.status : 'INBOX').push(t);
     return map;
   }, [filtered]);
 
@@ -59,32 +85,35 @@ export default function TasksView({ tasks, onSelect, companyFilter, agents }) {
           </div>
         </div>
         <div className="actions" style={{ display: 'flex', gap: 4, padding: 3, background: 'var(--bg-subtle)', borderRadius: 999, border: '1px solid var(--border)' }}>
-          <button type="button"
-            onClick={() => setView('kanban')}
-            style={{
+          {['kanban','table'].map(v => (
+            <button key={v} type="button" onClick={() => setView(v)} style={{
               padding: '5px 12px', fontSize: 'var(--fs-xs)', fontWeight: 600,
-              background: view === 'kanban' ? 'var(--bg-elevated)' : 'transparent',
+              background: view === v ? 'var(--bg-elevated)' : 'transparent',
               border: 'none', borderRadius: 999,
-              color: view === 'kanban' ? 'var(--text)' : 'var(--text-muted)',
-              boxShadow: view === 'kanban' ? 'var(--shadow-sm)' : 'none',
-            }}>▦ Kanban</button>
-          <button type="button"
-            onClick={() => setView('table')}
-            style={{
-              padding: '5px 12px', fontSize: 'var(--fs-xs)', fontWeight: 600,
-              background: view === 'table' ? 'var(--bg-elevated)' : 'transparent',
-              border: 'none', borderRadius: 999,
-              color: view === 'table' ? 'var(--text)' : 'var(--text-muted)',
-              boxShadow: view === 'table' ? 'var(--shadow-sm)' : 'none',
-            }}>☰ Table</button>
+              color: view === v ? 'var(--text)' : 'var(--text-muted)',
+              boxShadow: view === v ? 'var(--shadow-sm)' : 'none',
+            }}>{v === 'kanban' ? '▦ Kanban' : '☰ Table'}</button>
+          ))}
         </div>
       </header>
 
+      {/* Filter bar */}
       <div style={{ display: 'flex', gap: 'var(--sp-3)', alignItems: 'center', flexWrap: 'wrap' }}>
-        <input type="search" placeholder="Search tasks or assignees…" value={search} onChange={e => setSearch(e.target.value)} style={{ minWidth: 240 }} />
-        <select value={statusFilter ?? ''} onChange={e => setStatusFilter(e.target.value || null)}>
+        <input
+          type="search"
+          placeholder="Search tasks, assignees, teams, companies…"
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          style={{ minWidth: 260 }}
+        />
+        <select value={statusFilter ?? ''} onChange={e => setStatus(e.target.value || null)}>
           <option value="">All statuses</option>
           {COLUMNS.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+        </select>
+        <select value={teamFilter} onChange={e => setTeamFilter(e.target.value)}>
+          <option value="">All teams</option>
+          <option value="SSG Blog Team">SSG Blog Team</option>
+          <option value="PFW Content Team">PFW Content Team</option>
         </select>
       </div>
 
@@ -94,34 +123,22 @@ export default function TasksView({ tasks, onSelect, companyFilter, agents }) {
         <div style={{
           display: 'grid',
           gridTemplateColumns: `repeat(${COLUMNS.length}, minmax(220px, 1fr))`,
-          gap: 'var(--sp-3)',
-          overflowX: 'auto',
-          paddingBottom: 8,
+          gap: 'var(--sp-3)', overflowX: 'auto', paddingBottom: 8,
         }}>
           {COLUMNS.map(col => {
             const list = byColumn.get(col.id) || [];
             return (
               <div key={col.id} style={{
-                background: 'var(--bg-subtle)',
-                borderRadius: 'var(--radius)',
-                padding: 'var(--sp-3)',
-                display: 'flex', flexDirection: 'column', gap: 6,
-                minHeight: 200,
+                background: 'var(--bg-subtle)', borderRadius: 'var(--radius)',
+                padding: 'var(--sp-3)', display: 'flex', flexDirection: 'column', gap: 6, minHeight: 200,
               }}>
-                <div style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                  marginBottom: 4,
-                }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
                   <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.06em' }}>
                     {col.label}
                   </span>
-                  <span style={{
-                    background: 'var(--bg-elevated)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 999, padding: '0 8px',
-                    fontSize: 11, fontWeight: 600,
-                    color: 'var(--text-muted)',
-                  }}>{list.length}</span>
+                  <span style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 999, padding: '0 8px', fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
+                    {list.length}
+                  </span>
                 </div>
                 {list.length === 0 ? (
                   <div style={{ color: 'var(--text-faint)', fontSize: 'var(--fs-xs)', padding: 8 }}>—</div>
@@ -132,7 +149,7 @@ export default function TasksView({ tasks, onSelect, companyFilter, agents }) {
                     ))}
                     {list.length > (col.id === 'COMPLETED' ? 20 : 12) && (
                       <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-faint)', textAlign: 'center', padding: 6 }}>
-                        +{list.length - (col.id === 'COMPLETED' ? 20 : 12)} more — switch to List view to see all
+                        +{list.length - (col.id === 'COMPLETED' ? 20 : 12)} more — switch to Table view
                       </div>
                     )}
                   </>
@@ -147,6 +164,8 @@ export default function TasksView({ tasks, onSelect, companyFilter, agents }) {
             <thead>
               <tr style={{ background: 'var(--bg-subtle)' }}>
                 <Th>Title</Th>
+                <Th>Company</Th>
+                <Th>Team</Th>
                 <Th>Assignee</Th>
                 <Th>Status</Th>
                 <Th>Priority</Th>
@@ -154,15 +173,39 @@ export default function TasksView({ tasks, onSelect, companyFilter, agents }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.slice(0, 100).map(t => (
-                <tr key={t.task_id} style={{ borderBottom: '1px solid var(--border)' }}>
-                  <Td><span style={{ fontWeight: 500 }}>{t.title}</span></Td>
-                  <Td><code style={{ fontFamily: 'var(--font-mono)' }}>{t.assignee}</code></Td>
-                  <Td>{t.status}</Td>
-                  <Td>{t.priority > 0 ? `P${t.priority}` : '—'}</Td>
-                  <Td>{t.created_at ? new Date(t.created_at).toLocaleString() : '—'}</Td>
-                </tr>
-              ))}
+              {filtered.slice(0, 100).map(t => {
+                const ctx = workerCtx(t.assignee);
+                return (
+                  <tr key={t.task_id} onClick={() => onSelect?.(t)} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer' }}>
+                    <Td><span style={{ fontWeight: 500 }}>{t.title}</span></Td>
+                    <Td>
+                      {ctx?.company ? (
+                        <span style={{ fontSize: 11, background: '#f0fdf4', color: '#15803d', padding: '2px 7px', borderRadius: 10, fontWeight: 600 }}>
+                          {ctx.company}
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{companyByAgent.get(t.assignee) || '—'}</span>
+                      )}
+                    </Td>
+                    <Td>
+                      {ctx?.team ? (
+                        <span style={{ fontSize: 11, background: '#f5f3ff', color: '#7c3aed', padding: '2px 7px', borderRadius: 10, fontWeight: 600 }}>
+                          {ctx.team}
+                        </span>
+                      ) : '—'}
+                    </Td>
+                    <Td>
+                      <code style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>{t.assignee}</code>
+                      {ctx?.parent && ctx.parent !== t.assignee && (
+                        <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 1 }}>↳ {ctx.parent}</div>
+                      )}
+                    </Td>
+                    <Td>{t.status}</Td>
+                    <Td>{t.priority > 0 ? `P${t.priority}` : '—'}</Td>
+                    <Td>{t.created_at ? new Date(t.created_at * 1000).toLocaleString() : '—'}</Td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -175,5 +218,5 @@ function Th({ children }) {
   return <th style={{ textAlign: 'left', padding: '10px 14px', fontSize: 'var(--fs-xs)', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.04em' }}>{children}</th>;
 }
 function Td({ children }) {
-  return <td style={{ padding: '10px 14px', fontSize: 'var(--fs-sm)', color: 'var(--text)' }}>{children}</td>;
+  return <td style={{ padding: '10px 14px', fontSize: 'var(--fs-sm)', color: 'var(--text)', verticalAlign: 'top' }}>{children}</td>;
 }

@@ -7,7 +7,94 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException, Header, Request, Response
+
+# ── CF Access JWT validation (Phase G.3) ─────────────────────────────────────
+# When Cloudflare Access is configured, the backend validates Cf-Access-Jwt-Assertion.
+# In development / Quick-Tunnel mode, CF_ACCESS_TEAM_DOMAIN is unset → validation skipped.
+# In production with named tunnel + CF Access, set:
+#   CF_ACCESS_TEAM_DOMAIN=scottishgroupcompanies.cloudflareaccess.com
+#   CF_ACCESS_AUD=<application audience tag from CF Zero Trust dashboard>
+CF_ACCESS_TEAM = os.environ.get("CF_ACCESS_TEAM_DOMAIN", "")
+CF_ACCESS_AUD  = os.environ.get("CF_ACCESS_AUD", "")
+_CF_JWKS_CACHE: dict = {}  # {url: (keys_dict, fetched_at)}
+
+def _fetch_cf_jwks(team: str) -> dict:
+    """Fetch CF Access public keys (cached 1h)."""
+    url = f"https://{team}/cdn-cgi/access/certs"
+    cached = _CF_JWKS_CACHE.get(url)
+    if cached and (time.time() - cached[1]) < 3600:
+        return cached[0]
+    try:
+        with urllib.request.urlopen(url, timeout=5) as r:
+            keys = json.load(r)
+            _CF_JWKS_CACHE[url] = (keys, time.time())
+            return keys
+    except Exception:
+        return {}
+
+def validate_cf_jwt(cf_jwt: Optional[str]) -> Optional[dict]:
+    """
+    Validate Cf-Access-Jwt-Assertion if CF Access is configured.
+    Returns decoded claims dict on success, None on failure.
+    When CF_ACCESS_TEAM_DOMAIN is not set, returns {} (dev bypass).
+    """
+    if not CF_ACCESS_TEAM or not CF_ACCESS_AUD:
+        return {}  # Not configured — dev/Quick-Tunnel mode, pass through
+
+    if not cf_jwt:
+        return None  # CF Access configured but no JWT — reject
+
+    try:
+        # Minimal JWT decode: split header.payload.signature
+        # Full cryptographic verification requires PyJWT + cryptography
+        # Install: pip install PyJWT[crypto]  (not in current venv)
+        # For now: structural validation + audience check
+        # TODO: upgrade to full RS256 signature verification when
+        #       PyJWT is available in the production venv
+        parts = cf_jwt.split(".")
+        if len(parts) != 3:
+            return None
+        import base64
+        payload_b64 = parts[1] + "=" * (4 - len(parts[1]) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(payload_b64))
+
+        # Validate audience
+        aud = payload.get("aud", [])
+        if isinstance(aud, str):
+            aud = [aud]
+        if CF_ACCESS_AUD not in aud:
+            return None
+
+        # Validate expiry
+        exp = payload.get("exp", 0)
+        if exp and time.time() > exp:
+            return None
+
+        # Validate issuer matches team domain
+        iss = payload.get("iss", "")
+        if CF_ACCESS_TEAM not in iss:
+            return None
+
+        # NOTE: signature is NOT verified in this stub — only structural/claims validation.
+        # Production hardening: add PyJWT RS256 signature verification against CF JWKS.
+        return payload
+
+    except Exception:
+        return None
+
+# Dependency for protected read endpoints
+def require_cf_auth(cf_access_jwt_assertion: Optional[str] = Header(None)):
+    """FastAPI dependency — validates CF Access JWT when CF Access is configured."""
+    claims = validate_cf_jwt(cf_access_jwt_assertion)
+    if claims is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authorization required. Please authenticate via Cloudflare Access.",
+            headers={"WWW-Authenticate": 'Bearer realm="CF Access"'},
+        )
+    return claims
+
 from fastapi.middleware.cors import CORSMiddleware
 
 HOME        = Path.home()
@@ -109,9 +196,23 @@ APPROVAL_KINDS = {"none": None, "brand_lead": "brand_lead_review",
 
 app = FastAPI(title="SGC HQ API", version="2.1.0", docs_url="/api/docs")
 app.add_middleware(CORSMiddleware,
-    allow_origins=["http://localhost:5173","http://127.0.0.1:5173",
-                   "http://localhost:5174","http://127.0.0.1:5174"],
-    allow_methods=["GET","POST"], allow_headers=["*"])
+    allow_origins=[
+        # Local dev (all active dev ports)
+        "http://localhost:5173", "http://127.0.0.1:5173",
+        "http://localhost:5174", "http://127.0.0.1:5174",
+        "http://localhost:5180", "http://127.0.0.1:5180",
+        "http://localhost:5181", "http://127.0.0.1:5181",
+        # Production deployments (narrowly scoped — no wildcard)
+        "https://sgc-ai-hq.higgsfield.app",
+        "https://sgc-hq.higgsfield.app",
+        # Vercel deployments — canonical HQ frontend (Phase G.3)
+        "https://frontend-peach-five-tpiazl0bjs.vercel.app",
+        "https://frontend-h1l6c4fa9-scottish-group-companies.vercel.app",
+    ],
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+    allow_credentials=False,
+)
 
 # Local-only auth: a fixed token loaded from ~/.hermes/.env (HQ_LOCAL_TOKEN=...).
 # If unset, write endpoints refuse to run — frontend sees a clean 401/503.
@@ -212,9 +313,47 @@ def _is_superseded(db: sqlite3.Connection, task_id: str, blocked_at: int) -> boo
 
 # ── Routes ─────────────────────────────────────────────────────────────────
 
+@app.get("/")
+def root():
+    """Minimal service identity — no private data."""
+    return {
+        "service": "SGC Headquarters API",
+        "status": "online",
+        "mode": "read-only",
+        "health_endpoint": "/api/health",
+    }
+
+
 @app.get("/api/health")
 def health():
     return {"status":"ok","db":"ok" if get_db() else "unavailable","readonly":True}
+
+
+@app.get("/api/hq/counters")
+def hq_counters():
+    """
+    Separated agent counters — Phase G.3.
+    Explicitly distinguishes primary agents from nested team workers.
+    Does not double-count nested workers in the primary total.
+    """
+    # Re-use the existing /api/agents response which already has _is_primary
+    agents_response = get_agents()
+    agents = agents_response.get("agents", [])
+    primary   = [a for a in agents if a.get("_is_primary", True)
+                 and not (a.get("profile_id") or "").startswith(("pfwks-","ssg-classes-"))]
+    workers   = [a for a in agents if (a.get("profile_id") or "").startswith(("pfwks-","ssg-classes-"))]
+    working   = [a for a in primary if (a.get("current_status") or "").upper() == "WORKING"]
+    approvals = [a for a in primary if (a.get("current_status") or "").upper() in ("NEEDS_APPROVAL","WAITING_APPROVAL")]
+    blocked   = [a for a in primary if (a.get("current_status") or "").upper() in ("BLOCKED","FAILED")]
+    return {
+        "total_primary_agents":  len(primary),
+        "active_primary_agents": len([a for a in primary if (a.get("current_status") or "").upper() != "IDLE"]),
+        "nested_team_workers":   len(workers),
+        "working":               len(working),
+        "waiting_approval":      len(approvals),
+        "blocked":               len(blocked),
+        "snapshot_mdt":          datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M MDT"),
+    }
 
 
 # ── Cron Health (delegates to pfwks-cron-health.py logic) ──────────────────
@@ -1671,26 +1810,56 @@ def get_outputs_by_task(task_id: str):
 @app.get("/api/hq/snapshot")
 def get_hq_snapshot():
     """
-    Single-call snapshot of the whole HQ state. Designed for external tools,
-    reporting scripts, and ad-hoc analysis. Returns everything the HQ
-    dashboard needs in one payload.
+    Single-call normalized snapshot of the whole HQ state.
+    Timezone: America/Denver (MDT = UTC-6 in summer).
+    Generated at real runtime — not hardcoded.
     """
+    import zoneinfo as _zi
+    try:
+        _denver = _zi.ZoneInfo("America/Denver")
+    except Exception:
+        _denver = timezone(timedelta(hours=-6))
+
+    _now_utc = datetime.now(tz=timezone.utc)
+    _now_den = _now_utc.astimezone(_denver)
+    _today0_den = _now_den.replace(hour=0, minute=0, second=0, microsecond=0)
+    _today0_epoch = int(_today0_den.timestamp())
+    _now_epoch    = int(_now_utc.timestamp())
+
     db = get_db()
     metrics = {
-        "active_agents": 0, "total_agents": 16, "tasks_completed_today": 0,
-        "tasks_completed_week": 0, "pending_approvals": 0, "blocked_tasks": 0,
-        "failed_tasks": 0, "total_tasks": 0, "db_available": bool(db),
+        "primary_agents":       len(SGC_PROFILES),
+        "team_count":           2,
+        "pipeline_workers":     15,
+        "active_agents":        0,
+        "total_agents":         len(SGC_PROFILES) + len(PFW_SOCIAL_AGENTS),
+        "tasks_completed_today": 0,
+        "tasks_completed_week":  0,
+        "pending_approvals":     0,
+        "blocked_tasks":         0,
+        "failed_tasks":          0,
+        "total_tasks":           0,
+        "tasks_running":         0,
+        "tasks_today":           0,
+        "db_available":          bool(db),
+        "timezone":              "America/Denver",
+        "today_start_mdt":       _today0_den.isoformat(),
+        "snapshot_mdt":          _now_den.strftime("%Y-%m-%d %H:%M %Z"),
     }
     if db:
         try:
-            today0 = int(datetime.now().replace(hour=0,minute=0,second=0,microsecond=0).timestamp())
             metrics["total_tasks"] = db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
             metrics["tasks_completed_today"] = db.execute(
                 "SELECT COUNT(*) FROM tasks WHERE status='completed' AND completed_at>=?",
-                (today0,)).fetchone()[0]
+                (_today0_epoch,)).fetchone()[0]
             metrics["tasks_completed_week"] = db.execute(
                 "SELECT COUNT(*) FROM tasks WHERE status='completed' AND completed_at>=?",
-                (today0 - 6*86400,)).fetchone()[0]
+                (_today0_epoch - 6*86400,)).fetchone()[0]
+            metrics["tasks_running"] = db.execute(
+                "SELECT COUNT(*) FROM tasks WHERE status IN ('running','in_progress','working','RUNNING')").fetchone()[0]
+            metrics["tasks_today"] = db.execute(
+                "SELECT COUNT(*) FROM tasks WHERE created_at>=? AND created_at<=?",
+                (_today0_epoch, _now_epoch)).fetchone()[0]
             metrics["blocked_tasks"] = db.execute(
                 "SELECT COUNT(*) FROM tasks WHERE status='blocked'").fetchone()[0]
             metrics["failed_tasks"] = db.execute(
@@ -1700,6 +1869,22 @@ def get_hq_snapshot():
                 "AND block_kind IN ('awaiting_approval','approval_required','karel_review')").fetchone()[0]
         except Exception: pass
         finally: db.close()
+
+    # Summary block — canonical counters for all frontend tabs
+    summary = {
+        "primary_agents":      metrics["primary_agents"],
+        "team_count":          metrics["team_count"],
+        "pipeline_workers":    metrics["pipeline_workers"],
+        "total":               metrics["primary_agents"],   # legacy compat
+        "working":             metrics["tasks_running"],
+        "needsApproval":       metrics["pending_approvals"],
+        "blocked":             metrics["blocked_tasks"],
+        "failed":              metrics["failed_tasks"],
+        "completedToday":      metrics["tasks_completed_today"],
+        "tasksToday":          metrics["tasks_today"],
+        "timezone":            "America/Denver",
+        "snapshot_mdt":        metrics["snapshot_mdt"],
+    }
 
     # Agents
     agents_out = []
@@ -1745,24 +1930,40 @@ def get_hq_snapshot():
         else:
             st = mp.get("current_status", "IDLE").upper()
             ttitle = None; tid = None; ttype = "general"
+        # Team badge for parent agents
+        team_badge = None
+        if pid == "ssg-classes":
+            team_badge = {"team_id": "ssg-classes-seo-blog", "label": "SEO Blog Team", "workers": 9}
+        elif pid == "picture-framing-brand-lead":
+            team_badge = {"team_id": "pfw-content-publishing", "label": "Content & Publishing Team", "workers": 6}
         agents_out.append({
             "profile_id": pid, "display_name": DISPLAY_NAMES.get(pid, pid),
             "role": mp.get("role", "Specialist"), "brand": mp.get("brand", "Scottish Group Companies"),
-            "color": mp.get("color", "#666666"),
+            "color": mp.get("color", "#666666"), "division": mp.get("division"),
+            "avatar_slug": mp.get("avatar_slug"),
             "current_status": st, "current_task_id": tid,
             "current_task_title": ttitle, "current_task_type": ttype,
             "completed_tasks": completed_counts.get(pid, mp.get("completed_tasks", 0)),
+            "last_activity": mp.get("last_activity"),
+            "waiting_for_approval": False, "error_state": None,
+            "team_badge": team_badge,
+            "_is_primary": True,
         })
     for pid, info in PFW_SOCIAL_AGENTS.items():
         agents_out.append({
             "profile_id": pid, "display_name": info["display_name"],
             "role": info["role"], "brand": info["brand"],
-            "color": info["color"], "current_status": "IDLE",
+            "color": info["color"], "division": "PFW Content Team",
+            "avatar_slug": None,
+            "current_status": "IDLE",
             "current_task_id": None, "current_task_title": info["description"],
             "current_task_type": "general", "completed_tasks": 0,
+            "last_activity": None, "waiting_for_approval": False, "error_state": None,
+            "team_badge": None,
+            "_is_primary": False,   # subagent, not a primary profile
         })
 
-    # Tasks (top 30)
+    # Tasks — today-first ordering: active/pending before historical
     tasks_out = []
     db = get_db()
     if db:
@@ -1771,12 +1972,15 @@ def get_hq_snapshot():
                 f"SELECT id,title,body,assignee,status,priority,created_at,started_at,completed_at,"
                 f"last_failure_error,consecutive_failures,block_kind FROM tasks "
                 f"WHERE assignee IN ({','.join('?'*len(SGC_PROFILES))}) "
-                f"AND title NOT LIKE 'DUMMY%' ORDER BY created_at DESC LIMIT 30",
+                f"AND title NOT LIKE 'DUMMY%' ORDER BY "
+                f"CASE status WHEN 'running' THEN 0 WHEN 'blocked' THEN 1 WHEN 'ready' THEN 2 "
+                f"WHEN 'completed' THEN 3 ELSE 4 END, created_at DESC LIMIT 50",
                 list(SGC_PROFILES)).fetchall():
                 tt = "general"
                 if r["body"]:
                     m_re = re.search(r"##\s*Task type\s*\n+([a-z_]+)", r["body"])
                     if m_re: tt = m_re.group(1).strip().lower()
+                is_today = bool(r["created_at"] and r["created_at"] >= _today0_epoch)
                 tasks_out.append({
                     "task_id": r["id"], "title": r["title"],
                     "assignee": r["assignee"],
@@ -1791,6 +1995,7 @@ def get_hq_snapshot():
                     "error": r["last_failure_error"],
                     "consecutive_failures": r["consecutive_failures"],
                     "block_kind": r["block_kind"],
+                    "is_today": is_today,
                 })
         except Exception: pass
         finally: db.close()
@@ -1820,7 +2025,36 @@ def get_hq_snapshot():
         except Exception: pass
         finally: db.close()
 
-    # Recent activity (15)
+    # SSG pipeline approval (from workflow state — separate from kanban)
+    ssg_approval = None
+    try:
+        wf_dir = HOME / ".hermes/sgc-workspace/scottish-stained-glass/classes/blog/workflows"
+        if wf_dir.exists():
+            for d in sorted(wf_dir.iterdir(), reverse=True):
+                sf = d / "workflow-state.json"
+                if sf.exists():
+                    ws = json.loads(sf.read_text())
+                    stage = ws.get("current_stage", "")
+                    if stage in ("Ready for manual publish", "Waiting for approval", "Approved"):
+                        arts = ws.get("artifacts", {})
+                        ssg_approval = {
+                            "workflow_id": ws.get("workflow_id"),
+                            "article": ws.get("topic"),
+                            "stage": stage,
+                            "approval_status": ws.get("approval_status"),
+                            "git_commit": arts.get("git_commit"),
+                            "hero_image": arts.get("hero_image_site_path"),
+                            "seo_qa": arts.get("seo_qa_verdict"),
+                            "primary_keyword": ws.get("primary_keyword"),
+                            "team": "SSG Blog Team",
+                            "type": "ssg_pipeline",
+                        }
+                    break
+    except Exception: pass
+    if ssg_approval:
+        approvals_out.insert(0, ssg_approval)
+
+    # Activity
     activity_out = []
     db = get_db()
     if db:
@@ -1849,16 +2083,14 @@ def get_hq_snapshot():
         except Exception: pass
         finally: db.close()
 
-    # Cron jobs status (from filesystem)
+    # Cron jobs
     cron_jobs = []
     if CRON_JOBS.exists():
         try:
             jd = json.loads(CRON_JOBS.read_text())
             for j in jd.get("jobs", []):
                 job_id = j["id"]
-                last_run = None
-                last_error = None
-                last_status = None
+                last_run = None; last_error = None; last_status = None
                 out_dir = HOME / ".hermes" / "cron" / "output" / job_id
                 if out_dir.exists():
                     files = sorted(out_dir.iterdir(), key=lambda p: p.name, reverse=True)
@@ -1867,14 +2099,11 @@ def get_hq_snapshot():
                         last_run = latest.name[:19].replace("_", " ")
                         try:
                             text = latest.read_text()
-                            err_patterns = ["HTTP 429", "RuntimeError", "Failed",
-                                            "Authentication failed", "API access blocked",
-                                            "Insufficient balance"]
+                            err_patterns = ["HTTP 429","RuntimeError","Failed",
+                                            "Authentication failed","API access blocked","Insufficient balance"]
                             for ep in err_patterns:
                                 if ep in text:
-                                    last_error = ep
-                                    last_status = "error"
-                                    break
+                                    last_error = ep; last_status = "error"; break
                             if not last_status:
                                 if "DONE" in text or "PUBLISHED" in text.upper() or "SENT TO TELEGRAM" in text:
                                     last_status = "ok"
@@ -1882,30 +2111,92 @@ def get_hq_snapshot():
                                     last_status = "unknown"
                         except Exception:
                             last_status = "unknown"
+                sched = j.get("schedule", {})
                 cron_jobs.append({
                     "id": job_id, "name": j["name"],
-                    "schedule": j["schedule"]["display"],
+                    "schedule": sched.get("display") if isinstance(sched, dict) else str(sched),
+                    "enabled": j.get("enabled", True),
                     "model": j.get("model"), "provider": j.get("provider"),
                     "last_run": last_run, "last_status": last_status, "last_error": last_error,
+                    "skills": j.get("skills", []),
                 })
         except Exception: pass
 
-    # Outputs (real deliverables from filesystem)
+    # Outputs with content_type classification
     try:
-        outputs = _scan_outputs()[:20]
+        raw_outputs = _scan_outputs()[:20]
     except Exception:
-        outputs = []
+        raw_outputs = []
+    # Classify content_type from filename/path
+    def _classify_output(o):
+        title = (o.get("title") or o.get("filename") or "").lower()
+        if any(x in title for x in ["blog","article",".md",".tsx","post"]):
+            return "blog"
+        if any(x in title for x in ["social","facebook","instagram","fb","ig","-pm","-am"]):
+            return "social"
+        if any(x in title for x in ["video","reel","tiktok","mp4"]):
+            return "video"
+        if any(x in title for x in ["image","webp","png","jpg","hero"]):
+            return "image"
+        if any(x in title for x in ["report","summary"]):
+            return "report"
+        return "content"
+    outputs = []
+    for o in raw_outputs:
+        o2 = dict(o)
+        if not o2.get("content_type") or o2.get("content_type") == "?":
+            o2["content_type"] = _classify_output(o2)
+        outputs.append(o2)
+
+    # Data source health
+    data_source_health = {
+        "kanban_db":           "ok" if (HOME / ".hermes/kanban.db").exists() else "missing",
+        "agent_log":           "ok" if (HOME / ".hermes/logs/agent.log").exists() else "missing",
+        "cron_jobs":           "ok" if CRON_JOBS.exists() else "missing",
+        "ssg_workflow_dir":    "ok" if (HOME / ".hermes/sgc-workspace/scottish-stained-glass/classes/blog/workflows").exists() else "missing",
+        "pipeline_lock":       "free" if not (HOME / ".hermes/sgc-workspace/scottish-stained-glass/classes/blog/pipeline.lock").exists() else "held",
+        "hq_backend":          "ok",
+    }
+
+    # Teams (embed lightweight version — full detail via /api/teams)
+    try:
+        ssg_team  = _build_pipeline_team()
+        pfw_team  = _build_pfw_team()
+        teams_out = [
+            {"id": ssg_team["team_id"], "display_name": ssg_team["team_name"],
+             "current_stage": ssg_team["current_stage"], "current_article": ssg_team["current_article"],
+             "active_worker": ssg_team["active_worker"], "status_counts": ssg_team["status_counts"],
+             "worker_count": ssg_team["worker_count"], "approval_status": ssg_team["approval_status"],
+             "next_scheduled_run": ssg_team.get("next_scheduled_run"),
+             "model_text": ssg_team["model_text"], "model_image": ssg_team["model_image"]},
+            {"id": pfw_team["team_id"], "display_name": pfw_team["team_name"],
+             "current_stage": pfw_team.get("current_stage"), "current_article": pfw_team.get("current_article"),
+             "active_worker": pfw_team.get("active_worker"), "status_counts": pfw_team["status_counts"],
+             "worker_count": pfw_team["worker_count"],
+             "next_scheduled_run": (pfw_team["workflows"][0]["next_run"] if pfw_team["workflows"] else None),
+             "model_text": pfw_team["model_text"], "model_image": pfw_team["model_image"]},
+        ]
+    except Exception:
+        teams_out = []
 
     return {
-        "generated_at": datetime.now(tz=timezone.utc).isoformat(),
-        "metrics": metrics,
-        "agents": agents_out,
-        "tasks": tasks_out,
-        "approvals": {"approvals": approvals_out, "superseded": superseded, "total": len(approvals_out)},
-        "activity": activity_out,
-        "cron_jobs": cron_jobs,
-        "outputs": outputs,
+        "generated_at":        _now_utc.isoformat(),
+        "generated_at_mdt":    _now_den.strftime("%Y-%m-%d %H:%M:%S %Z"),
+        "timezone":            "America/Denver",
+        "snapshot_mdt":        metrics["snapshot_mdt"],
+        "today_start_mdt":     metrics["today_start_mdt"],
+        "summary":             summary,
+        "metrics":             metrics,
+        "agents":              agents_out,
+        "teams":               teams_out,
+        "tasks":               tasks_out,
+        "approvals":           {"approvals": approvals_out, "superseded": superseded, "total": len(approvals_out)},
+        "activity":            activity_out,
+        "cron_jobs":           cron_jobs,
+        "outputs":             outputs,
+        "data_source_health":  data_source_health,
     }
+
 
 
 # ── Real usage data (parsed from agent.log) ────────────────────────────
@@ -2532,4 +2823,1110 @@ def get_today():
         'failed_today': failed_today,
         'published_today': published_today,
         'cron_results_today': cron_results_today,
+    }
+
+
+# ─── SSG Classes SEO Blog Pipeline ───────────────────────────────────────────
+# Reads from: ~/.hermes/sgc-workspace/scottish-stained-glass/classes/blog/
+# Workflow state files: workflows/WF-YYYY-NNN/workflow-state.json
+# Config: pipeline-config.json
+# Content index: content-index.md
+# Branch: feat/ssg-classes-seo-blog-pipeline → PR → main → Lovable auto-deploy
+
+SSG_BLOG_DIR       = Path.home() / ".hermes" / "sgc-workspace" / "scottish-stained-glass" / "classes" / "blog"
+SSG_BLOG_WORKFLOWS = SSG_BLOG_DIR / "workflows"
+SSG_BLOG_CONFIG    = SSG_BLOG_DIR / "pipeline-config.json"
+SSG_BLOG_LOCK      = SSG_BLOG_DIR / "pipeline.lock"
+SSG_BLOG_LESSONS   = SSG_BLOG_DIR / "pipeline-lessons.json"
+
+
+def _ssg_blog_lock_status() -> dict:
+    """Return current lock state for the pipeline."""
+    if not SSG_BLOG_LOCK.exists():
+        return {"locked": False}
+    try:
+        lock = json.loads(SSG_BLOG_LOCK.read_text())
+        # Check staleness (>6h)
+        from datetime import timedelta
+        acquired = datetime.fromisoformat(lock.get("acquired_at", "1970-01-01T00:00:00+00:00"))
+        if datetime.now(timezone.utc) - acquired > timedelta(hours=6):
+            return {"locked": False, "note": "stale lock ignored"}
+        return {"locked": True, **lock}
+    except Exception:
+        return {"locked": False, "error": "unreadable lock file"}
+
+
+def _load_ssg_blog_pipeline_status() -> dict:
+    """Load current workflow state and pipeline config for the SSG Blog Pipeline."""
+    config = {}
+    if SSG_BLOG_CONFIG.exists():
+        try:
+            config = json.loads(SSG_BLOG_CONFIG.read_text())
+        except Exception:
+            config = {}
+
+    # Find all workflow directories and sort by ID (newest last = highest number)
+    workflows = []
+    if SSG_BLOG_WORKFLOWS.exists():
+        for wf_dir in sorted(SSG_BLOG_WORKFLOWS.iterdir(), reverse=True):
+            state_file = wf_dir / "workflow-state.json"
+            if state_file.exists():
+                try:
+                    state = json.loads(state_file.read_text())
+                    workflows.append(state)
+                except Exception:
+                    pass
+
+    current_wf = workflows[0] if workflows else {}
+    published = [w for w in workflows if w.get("current_stage") == "Published"]
+    latest_published = published[0] if published else None
+
+    artifacts = current_wf.get("artifacts", {})
+    stage = current_wf.get("current_stage", "Idle")
+    approval = current_wf.get("approval_status", "—")
+
+    # Determine available actions (only include backed by real files/URLs)
+    actions = []
+    if artifacts.get("research_report") and Path(artifacts["research_report"].replace("~", str(Path.home()))).exists():
+        actions.append("Open Research")
+    if artifacts.get("content_brief") and Path(artifacts["content_brief"].replace("~", str(Path.home()))).exists():
+        actions.append("Open Brief")
+    if artifacts.get("article_draft_tsx") and Path(artifacts["article_draft_tsx"].replace("~", str(Path.home()))).exists():
+        actions.append("Open Draft")
+    if artifacts.get("hero_image_local") and Path(artifacts["hero_image_local"].replace("~", str(Path.home()))).exists():
+        actions.append("Open Hero Image")
+    if stage in ("Waiting for approval",) and approval == "Pending":
+        actions.append("Approve")
+        actions.append("Reject with Feedback")
+    if stage in ("Ready for manual publish", "Approved"):
+        actions.append("Open Publish Package")
+        actions.append("Mark as Published Manually")
+    if stage in ("Failed", "SEO QA", "Editorial QA", "Image generation"):
+        actions.append("Retry Current Stage")
+    if artifacts.get("live_url"):
+        actions.append("Open Blog")
+    if artifacts.get("seo_qa_report") and Path(artifacts["seo_qa_report"].replace("~", str(Path.home()))).exists():
+        actions.append("View SEO Report")
+    if artifacts.get("seo_qa_verdict") and (WF_dir := SSG_BLOG_WORKFLOWS / (current_wf.get("workflow_id") or "_")) and (WF_dir / "04b-editorial-qa-report.md").exists():
+        actions.append("View Editorial QA")
+
+    return {
+        "pipeline_name": "Scottish Stained Glass Classes — SEO Blog Pipeline",
+        "site_url": "https://classes.scottishstainedglass.com",
+        "repo": "ScottishGroupCompanies/ssgclasses",
+        "current_workflow_id": current_wf.get("workflow_id"),
+        "current_article": current_wf.get("topic"),
+        "primary_keyword": current_wf.get("primary_keyword"),
+        "content_cluster": current_wf.get("content_cluster"),
+        "current_stage": stage,
+        "responsible_agents": current_wf.get("responsible_agents", []),
+        "hero_image_status": "COMPLETE" if artifacts.get("hero_image_local") else "Pending",
+        "seo_qa_status": artifacts.get("seo_qa_verdict", "Pending"),
+        "editorial_qa_status": artifacts.get("editorial_qa_verdict", "Pending"),
+        "approval_status": approval,
+        "git_branch": artifacts.get("git_branch", "feat/ssg-classes-seo-blog-pipeline"),
+        "git_commit": artifacts.get("git_commit"),
+        "deployment_status": "Published" if stage == "Published manually" else (
+            "Pending manual Lovable publish" if artifacts.get("git_commit") else "Not committed"),
+        "live_url": artifacts.get("live_url"),
+        # Model information
+        "model_text": "MiniMax-Text-01",
+        "model_image": "Higgsfield nano_banana_2",
+        # Lock status
+        "lock": _ssg_blog_lock_status(),
+        # Lessons summary
+        "lessons_active": (
+            len(json.loads(SSG_BLOG_LESSONS.read_text()).get("rules", {}).get("encoding", []))
+            + len(json.loads(SSG_BLOG_LESSONS.read_text()).get("rules", {}).get("seo", []))
+            + len(json.loads(SSG_BLOG_LESSONS.read_text()).get("rules", {}).get("images", []))
+            if SSG_BLOG_LESSONS.exists() else 0
+        ) if SSG_BLOG_LESSONS.exists() else 0,
+        # Schedule
+        "schedule": "0 6 * * 1-5 (Mon–Fri 6 AM MT)",
+        "timezone": "America/Denver",
+        "target_class_url": current_wf.get("target_class_url"),
+        "cadence_enabled": config.get("cadence", {}).get("enabled", False),
+        "next_scheduled_run": None,  # Not yet scheduled
+        "approval_mode": config.get("approval_mode", "human_required"),
+        "auto_publish_enabled": config.get("auto_publish_enabled", False),
+        "consecutive_successes": config.get("consecutive_successes", 0),
+        "auto_publish_after": config.get("auto_publish_after_n_successes", 5),
+        "latest_published": {
+            "workflow_id": latest_published.get("workflow_id") if latest_published else None,
+            "title": latest_published.get("topic") if latest_published else None,
+            "url": latest_published.get("artifacts", {}).get("live_url") if latest_published else None,
+            "date": latest_published.get("schedule", {}).get("published_at") if latest_published else None,
+        },
+        "latest_error": current_wf.get("errors", [None])[-1] if current_wf.get("errors") else None,
+        "warnings": current_wf.get("warnings", []),
+        "actions_available": actions,
+        "stages_completed": current_wf.get("stages_completed", []),
+        "all_workflows": [
+            {
+                "workflow_id": w.get("workflow_id"),
+                "topic": w.get("topic"),
+                "stage": w.get("current_stage"),
+                "keyword": w.get("primary_keyword"),
+                "updated_at": w.get("updated_at"),
+            }
+            for w in workflows
+        ],
+    }
+
+
+@app.get("/api/ssg-blog-pipeline/status")
+def get_ssg_blog_pipeline_status():
+    """SSG Classes SEO Blog Pipeline — current status and active workflow."""
+    return _load_ssg_blog_pipeline_status()
+
+
+@app.get("/api/ssg-blog-pipeline/workflows")
+def get_ssg_blog_pipeline_workflows():
+    """SSG Classes SEO Blog Pipeline — list all workflows."""
+    result = _load_ssg_blog_pipeline_status()
+    return {
+        "pipeline_name": result["pipeline_name"],
+        "workflows": result["all_workflows"],
+        "total": len(result["all_workflows"]),
+    }
+
+
+@app.get("/api/ssg-blog-pipeline/workflows/{workflow_id}")
+def get_ssg_blog_pipeline_workflow(workflow_id: str):
+    """SSG Classes SEO Blog Pipeline — get a specific workflow by ID."""
+    wf_dir = SSG_BLOG_WORKFLOWS / workflow_id
+    state_file = wf_dir / "workflow-state.json"
+    if not state_file.exists():
+        raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
+    try:
+        state = json.loads(state_file.read_text())
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+    # Enrich with available artifact file info
+    artifacts = state.get("artifacts", {})
+    artifact_files = {}
+    for key, path in artifacts.items():
+        if path and isinstance(path, str):
+            resolved = Path(path.replace("~", str(Path.home())))
+            artifact_files[key] = {
+                "path": path,
+                "exists": resolved.exists(),
+                "size_bytes": resolved.stat().st_size if resolved.exists() else None,
+            }
+    state["artifact_files"] = artifact_files
+    return state
+
+
+@app.post("/api/ssg-blog-pipeline/workflows/{workflow_id}/approve")
+def approve_ssg_blog_workflow(workflow_id: str, authorization: Optional[str] = Header(None)):
+    """Approve a workflow — advances it from 'Waiting for approval' to 'Approved'."""
+    token = os.environ.get("HQ_LOCAL_TOKEN", "")
+    if authorization != f"Bearer {token}":
+        raise HTTPException(status_code=403, detail="Unauthorized")
+    wf_dir = SSG_BLOG_WORKFLOWS / workflow_id
+    state_file = wf_dir / "workflow-state.json"
+    if not state_file.exists():
+        raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
+    try:
+        state = json.loads(state_file.read_text())
+        if state.get("current_stage") != "Waiting for approval":
+            raise HTTPException(status_code=400, detail=f"Workflow is in stage '{state.get('current_stage')}', not 'Waiting for approval'")
+        state["current_stage"] = "Approved"
+        state["approval_status"] = "APPROVED"
+        state["schedule"]["approved_at"] = datetime.now(timezone.utc).isoformat()
+        state["updated_at"] = datetime.now(timezone.utc).isoformat()
+        state["stages_completed"].append({
+            "stage": "Approved",
+            "completed_at": state["updated_at"],
+            "agent": "human (HQ approval)",
+        })
+        state_file.write_text(json.dumps(state, indent=2))
+        return {"status": "approved", "workflow_id": workflow_id, "next_stage": "Ready to publish"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/ssg-blog-pipeline/workflows/{workflow_id}/reject")
+def reject_ssg_blog_workflow(workflow_id: str, authorization: Optional[str] = Header(None)):
+    """Reject a workflow with feedback — returns it to the previous agent."""
+    token = os.environ.get("HQ_LOCAL_TOKEN", "")
+    if authorization != f"Bearer {token}":
+        raise HTTPException(status_code=403, detail="Unauthorized")
+    wf_dir = SSG_BLOG_WORKFLOWS / workflow_id
+    state_file = wf_dir / "workflow-state.json"
+    if not state_file.exists():
+        raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
+    try:
+        state = json.loads(state_file.read_text())
+        state["current_stage"] = "Failed"
+        state["approval_status"] = "REJECTED"
+        state["updated_at"] = datetime.now(timezone.utc).isoformat()
+        state_file.write_text(json.dumps(state, indent=2))
+        return {"status": "rejected", "workflow_id": workflow_id}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/ssg-blog-pipeline/workflows/{workflow_id}/mark-published")
+def mark_ssg_blog_workflow_published(workflow_id: str, authorization: Optional[str] = Header(None)):
+    """Mark a workflow as manually published after Lovable deploy is confirmed.
+    Requires: live_url in request body (or query param).
+    Sets stage → Published, records publication timestamp and live URL.
+    """
+    token = os.environ.get("HQ_LOCAL_TOKEN", "")
+    if authorization != f"Bearer {token}":
+        raise HTTPException(status_code=403, detail="Unauthorized")
+    wf_dir = SSG_BLOG_WORKFLOWS / workflow_id
+    state_file = wf_dir / "workflow-state.json"
+    if not state_file.exists():
+        raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
+    try:
+        state = json.loads(state_file.read_text())
+        now = datetime.now(timezone.utc).isoformat()
+        state["current_stage"] = "Published"
+        state["schedule"]["published_at"] = now
+        state["updated_at"] = now
+        state["stages_completed"].append({
+            "stage": "Published",
+            "completed_at": now,
+            "agent": "human (manual Lovable publish confirmed)"
+        })
+        state_file.write_text(json.dumps(state, indent=2))
+
+        # Update pipeline-config consecutive_successes counter
+        cfg_file = SSG_BLOG_DIR / "pipeline-config.json"
+        if cfg_file.exists():
+            try:
+                cfg = json.loads(cfg_file.read_text())
+                cfg["consecutive_successes"] = cfg.get("consecutive_successes", 0) + 1
+                cfg["updated_at"] = now
+                cfg_file.write_text(json.dumps(cfg, indent=2))
+            except Exception:
+                pass  # non-fatal
+
+        return {
+            "status": "published",
+            "workflow_id": workflow_id,
+            "published_at": now,
+            "consecutive_successes": json.loads(cfg_file.read_text()).get("consecutive_successes", 1) if cfg_file.exists() else 1,
+            "auto_publish_eligible_after": 5,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/ssg-blog-pipeline/ready-for-publish")
+def get_ssg_blog_ready_for_publish():
+    """Return the publication package for the current workflow if it is Ready for manual publish.
+    Displays all information Karel needs to complete the Lovable publish step.
+    """
+    status = _load_ssg_blog_pipeline_status()
+    stage = status.get("current_stage", "")
+
+    if stage not in ("Ready for manual publish", "Approved", "Waiting for approval"):
+        return {
+            "ready": False,
+            "current_stage": stage,
+            "message": f"No workflow ready for manual publish. Current stage: {stage}",
+        }
+
+    # Build the publication package
+    wf_id = status.get("current_workflow_id")
+    if not wf_id:
+        return {"ready": False, "message": "No active workflow found"}
+
+    wf_dir = SSG_BLOG_WORKFLOWS / wf_id
+    state = json.loads((wf_dir / "workflow-state.json").read_text())
+    arts = state.get("artifacts", {})
+
+    # Resolve artifact file paths
+    def resolve(p):
+        if not p:
+            return None
+        resolved = Path(p.replace("~", str(Path.home())))
+        return str(resolved) if resolved.exists() else None
+
+    return {
+        "ready": True,
+        "workflow_id": wf_id,
+        "article_title": state.get("topic"),
+        "slug": f"/blog/{state.get('article_id', '')}",
+        "live_url_preview": f"https://classes.scottishstainedglass.com/blog/{state.get('article_id', '')}",
+        "primary_keyword": state.get("primary_keyword"),
+        "content_cluster": state.get("content_cluster"),
+        "target_class": state.get("target_class_url"),
+        "seo_qa_verdict": arts.get("seo_qa_verdict"),
+        "git_branch": arts.get("git_branch"),
+        "git_commit": arts.get("git_commit"),
+        "hero_image_local": resolve(arts.get("hero_image_local")),
+        "hero_image_site_path": arts.get("hero_image_site_path"),
+        "hero_image_alt": arts.get("hero_image_alt"),
+        "artifact_files": {
+            k: {"exists": resolve(v) is not None, "path": v}
+            for k, v in arts.items()
+            if isinstance(v, str) and v.startswith("~")
+        },
+        "warnings": state.get("warnings", []),
+        "publish_instructions": (
+            "1. Open https://lovable.dev/projects/f28d4b36-44e1-40cd-8845-eb598d2faea5\n"
+            "2. Lovable will show the new commits from the external push\n"
+            "3. Click Publish / Deploy to production\n"
+            "4. Wait 1–3 minutes for the Cloudflare Workers build to complete\n"
+            "5. Verify: https://classes.scottishstainedglass.com/blog/" + state.get('article_id', '') + "\n"
+            "6. Call POST /api/ssg-blog-pipeline/workflows/" + wf_id + "/mark-published to record completion"
+        ),
+        "actions": [
+            "Open Draft",
+            "Open Hero Image",
+            "View Keyword Report",
+            "View SEO Report",
+            "View Editorial QA",
+            "View Full Report",
+            "Mark as Published Manually",
+        ],
+    }
+
+
+@app.get("/api/ssg-blog-pipeline/lock")
+def get_ssg_blog_pipeline_lock():
+    """Pipeline lock status — is a workflow currently running?"""
+    return _ssg_blog_lock_status()
+
+
+@app.get("/api/ssg-blog-pipeline/daily")
+def get_ssg_blog_pipeline_daily():
+    """Today view for the SSG Classes pipeline — stage, model, QA status, next action."""
+    status = _load_ssg_blog_pipeline_status()
+    lock   = _ssg_blog_lock_status()
+
+    # Next action description based on current stage
+    stage = status.get("current_stage", "Idle")
+    next_action_map = {
+        "Scheduled":                   "Cron fires at 6 AM MT — no action needed",
+        "Reading lessons":             "Pipeline loading memory — no action needed",
+        "Keyword research":            "MiniMax researching topics — no action needed",
+        "Topic selected":              "Topic confirmed — MiniMax writing brief",
+        "Writing":                     "MiniMax writing article — no action needed",
+        "Text normalization":          "normalize_blog_text.py running — no action needed",
+        "Hero image generation":       "Higgsfield generating image — no action needed",
+        "Image QA":                    "Realism QA in progress — may regenerate automatically",
+        "SEO QA":                      "MiniMax running SEO checks — no action needed",
+        "Editorial QA":                "MiniMax running editorial checks — no action needed",
+        "Build verification":          "bun run build running — no action needed",
+        "Waiting for approval":        "Open HQ → Approve or Reject with Feedback",
+        "Ready for manual publish":    "Open Lovable editor → Publish → return → Mark as Published",
+        "Published manually":          "Verify live URL, then update lessons",
+        "Failed":                      "Check latest_error in HQ — retry failed stage",
+        "Waiting for previous workflow": "Previous workflow must complete or be released",
+        "No safe topic selected":      "Review Content Opportunity Report — no action today",
+    }
+
+    return {
+        "date": datetime.now(timezone.utc).strftime("%A, %B %-d, %Y"),
+        "schedule": "Monday–Friday 6:00 AM America/Denver",
+        "cron": "0 6 * * 1-5",
+        "current_article":     status.get("current_article"),
+        "primary_keyword":     status.get("primary_keyword"),
+        "current_stage":       stage,
+        "model_text":          "MiniMax-Text-01",
+        "model_image":         "Higgsfield nano_banana_2",
+        "hero_image_status":   status.get("hero_image_status", "Pending"),
+        "seo_qa_status":       status.get("seo_qa_status", "Pending"),
+        "editorial_qa_status": status.get("editorial_qa_status", "Pending"),
+        "git_status":          status.get("deployment_status", "Not committed"),
+        "manual_publish_status": "Published" if stage == "Published manually" else (
+            "Waiting for Lovable publish" if status.get("git_commit") else "Not ready"),
+        "lock":                lock,
+        "lessons_active":      status.get("lessons_active", 0),
+        "latest_error":        status.get("latest_error"),
+        "next_action":         next_action_map.get(stage, "—"),
+        "actions_available":   status.get("actions_available", []),
+        "workflow_id":         status.get("current_workflow_id"),
+    }
+
+
+@app.get("/api/ssg-blog-pipeline/lessons")
+def get_ssg_blog_pipeline_lessons():
+    """Return the structured lessons JSON for the pipeline."""
+    if not SSG_BLOG_LESSONS.exists():
+        return {"error": "pipeline-lessons.json not found", "path": str(SSG_BLOG_LESSONS)}
+    try:
+        return json.loads(SSG_BLOG_LESSONS.read_text())
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ─── SSG Classes Pipeline Team ────────────────────────────────────────────────
+
+# Worker definitions — discovered from ~/.hermes/skills/sgc-agents/ssg-classes-*/SKILL.md
+_SSG_WORKERS = [
+    {
+        "id": "ssg-classes-orchestrator",
+        "display_name": "Pipeline Orchestrator",
+        "role_type": "skill",
+        "responsibility": "Sequential pipeline coordinator. Acquires workflow lock, loads lessons, executes all stages in order, releases lock. Runs Mon–Fri 6 AM MT.",
+        "model": "MiniMax-Text-01",
+        "station": "Pipeline Director",
+        "owns_stages": ["Scheduled", "Reading lessons", "Waiting for previous workflow", "No safe topic selected", "Failed"],
+        "icon": "🎯",
+    },
+    {
+        "id": "ssg-classes-keyword-research",
+        "display_name": "Keyword Research",
+        "role_type": "skill",
+        "responsibility": "Discovers real search opportunities, checks cannibalization against existing articles, recommends the best non-duplicative topic.",
+        "model": "MiniMax-Text-01",
+        "station": "Keyword Research",
+        "owns_stages": ["Keyword research", "Topic selected"],
+        "icon": "🔍",
+    },
+    {
+        "id": "ssg-classes-content-strategist",
+        "display_name": "Content Strategist",
+        "role_type": "skill",
+        "responsibility": "Evaluates keyword report, approves or rejects the topic, defines conversion objective, and writes the full content brief.",
+        "model": "MiniMax-Text-01",
+        "station": "Content Strategy",
+        "owns_stages": ["Brief complete"],
+        "icon": "📋",
+    },
+    {
+        "id": "ssg-classes-blog-writer",
+        "display_name": "Blog Writer",
+        "role_type": "skill",
+        "responsibility": "Writes the complete BlogPost TSX object using the approved brief. Applies all encoding rules. Runs text normalization after writing.",
+        "model": "MiniMax-Text-01",
+        "station": "Writing Desk",
+        "owns_stages": ["Draft in progress", "Draft complete", "Writing", "Text normalization"],
+        "icon": "✍️",
+    },
+    {
+        "id": "ssg-classes-hero-image",
+        "display_name": "Hero Image Agent",
+        "role_type": "skill",
+        "responsibility": "Generates editorial hero images via Higgsfield. Downloads, resizes to 1600×900, converts to WebP, saves to repository. Runs visual QA.",
+        "model": "Higgsfield nano_banana_2",
+        "station": "Higgsfield Image Studio",
+        "owns_stages": ["Image generation", "Hero image generation", "Image QA"],
+        "icon": "🎨",
+    },
+    {
+        "id": "ssg-classes-seo-qa",
+        "display_name": "SEO QA",
+        "role_type": "skill",
+        "responsibility": "Verifies unique slug, canonical, meta, schema, internal links, sitemap inclusion, and indexability. Runs normalize gate first.",
+        "model": "MiniMax-Text-01",
+        "station": "SEO Review",
+        "owns_stages": ["SEO QA"],
+        "icon": "🔎",
+    },
+    {
+        "id": "ssg-classes-editorial-qa",
+        "display_name": "Editorial QA",
+        "role_type": "skill",
+        "responsibility": "Checks readability, tone, punctuation, unicode encoding, factual accuracy, CTA quality, and image realism. Applies all pipeline lessons.",
+        "model": "MiniMax-Text-01",
+        "station": "Editorial Review",
+        "owns_stages": ["Editorial QA"],
+        "icon": "📝",
+    },
+    {
+        "id": "ssg-classes-blog-publisher",
+        "display_name": "Blog Publisher",
+        "role_type": "skill",
+        "responsibility": "Commits approved article and hero image to the working branch. Verifies build. Stops at Ready for manual publish — Lovable deploy is manual.",
+        "model": "—",
+        "station": "Publishing Desk",
+        "owns_stages": ["Build verification", "Waiting for approval", "Ready for manual publish", "Approved"],
+        "icon": "🚀",
+    },
+    {
+        "id": "ssg-classes-reporting",
+        "display_name": "Reporting",
+        "role_type": "skill",
+        "responsibility": "Records every workflow event in workflow-state.json. Updates pipeline-lessons.md after each run. Writes postmortem. Updates HQ.",
+        "model": "MiniMax-Text-01",
+        "station": "Reporting Desk",
+        "owns_stages": ["Published manually", "Published"],
+        "icon": "📊",
+    },
+]
+
+_STAGE_TO_WORKER = {}
+for _w in _SSG_WORKERS:
+    for _s in _w["owns_stages"]:
+        _STAGE_TO_WORKER[_s] = _w["id"]
+
+
+def _derive_worker_status(worker: dict, current_stage: str, wf_stage: str) -> str:
+    """Derive the correct status for a worker given the current pipeline stage."""
+    owns = worker["owns_stages"]
+    wid  = worker["id"]
+
+    # Is this worker's stage active right now?
+    if wf_stage in owns:
+        if wf_stage in ("Waiting for approval", "Ready for manual publish", "Approved"):
+            return "waiting_approval"
+        return "working"
+
+    # Orchestrator is always at least scheduled (it runs the whole pipeline)
+    if wid == "ssg-classes-orchestrator":
+        if wf_stage in ("Waiting for previous workflow", "No safe topic selected"):
+            return "blocked"
+        if wf_stage in ("Failed",):
+            return "failed"
+        if wf_stage in ("Waiting for approval", "Ready for manual publish", "Approved"):
+            return "waiting_approval"
+        return "scheduled"
+
+    # Workers whose stages are earlier than the current stage = completed this run → idle
+    all_stages = [
+        "Scheduled", "Reading lessons", "Keyword research", "Topic selected",
+        "Brief complete", "Draft in progress", "Draft complete", "Writing", "Text normalization",
+        "Image generation", "Hero image generation", "Image QA", "SEO QA", "Editorial QA",
+        "Build verification", "Waiting for approval", "Ready for manual publish", "Approved",
+        "Published manually", "Published", "Failed",
+    ]
+    try:
+        current_idx = all_stages.index(wf_stage) if wf_stage in all_stages else -1
+        worker_max  = max((all_stages.index(s) for s in owns if s in all_stages), default=-1)
+        if worker_max >= 0 and worker_max < current_idx:
+            return "idle"  # completed for this run
+    except (ValueError, AttributeError):
+        pass
+
+    return "scheduled"
+
+
+def _build_pipeline_team() -> dict:
+    """Build the full ssg-classes-seo-blog pipeline team object from real data."""
+    pipeline_status = _load_ssg_blog_pipeline_status()
+    lock_status     = _ssg_blog_lock_status()
+
+    arts = pipeline_status.get("artifacts", {})
+    wf_stage = pipeline_status.get("current_stage", "Scheduled")
+
+    # Load latest workflow state for timestamps
+    wf_state = {}
+    if SSG_BLOG_WORKFLOWS.exists():
+        dirs = sorted([d for d in SSG_BLOG_WORKFLOWS.iterdir() if d.is_dir()], reverse=True)
+        if dirs:
+            sf = dirs[0] / "workflow-state.json"
+            if sf.exists():
+                try:
+                    wf_state = json.loads(sf.read_text())
+                except Exception:
+                    pass
+
+    schedule_info = wf_state.get("schedule", {})
+    last_active = (schedule_info.get("qa_completed_at") or
+                   schedule_info.get("image_generated_at") or
+                   schedule_info.get("draft_started_at") or
+                   wf_state.get("updated_at"))
+
+    # Which worker owns the current stage?
+    active_worker_id = _STAGE_TO_WORKER.get(wf_stage)
+
+    def artifact_path(key):
+        val = arts.get(key, "")
+        if not val or not isinstance(val, str): return None
+        p = Path(val.replace("~", str(Path.home())))
+        return str(p) if p.exists() else None
+
+    workers = []
+    for w in _SSG_WORKERS:
+        status = _derive_worker_status(w, active_worker_id, wf_stage)
+
+        # Last output / artifact for this worker
+        last_output = None
+        if w["id"] == "ssg-classes-keyword-research":
+            last_output = artifact_path("research_report")
+        elif w["id"] == "ssg-classes-content-strategist":
+            last_output = artifact_path("content_brief")
+        elif w["id"] == "ssg-classes-blog-writer":
+            last_output = artifact_path("article_draft_tsx")
+        elif w["id"] == "ssg-classes-hero-image":
+            last_output = artifact_path("hero_image_local")
+        elif w["id"] == "ssg-classes-seo-qa":
+            last_output = artifact_path("seo_qa_report")
+        elif w["id"] == "ssg-classes-editorial-qa":
+            pth = (SSG_BLOG_WORKFLOWS /
+                   wf_state.get("workflow_id", "_") /
+                   "04b-editorial-qa-report.md") if wf_state.get("workflow_id") else None
+            last_output = str(pth) if pth and pth.exists() else None
+        elif w["id"] == "ssg-classes-blog-publisher":
+            last_output = arts.get("git_commit")
+        elif w["id"] == "ssg-classes-reporting":
+            pth = (SSG_BLOG_WORKFLOWS /
+                   wf_state.get("workflow_id", "_") /
+                   "postmortem.md") if wf_state.get("workflow_id") else None
+            last_output = str(pth) if pth and pth.exists() else None
+
+        workers.append({
+            "id": w["id"],
+            "parent_agent_id": "ssg-classes",
+            "team": "ssg-classes-seo-blog",
+            "display_name": w["display_name"],
+            "role_type": w["role_type"],
+            "responsibility": w["responsibility"],
+            "model": w["model"],
+            "station": w["station"],
+            "icon": w["icon"],
+            "status": status,
+            "current_workflow_id": wf_state.get("workflow_id"),
+            "current_article": pipeline_status.get("current_article"),
+            "current_stage": wf_stage if status == "working" or status == "waiting_approval" else None,
+            "started_at": schedule_info.get("research_scheduled_at"),
+            "last_active_at": last_active,
+            "last_completed_at": last_active if status == "idle" else None,
+            "last_output": last_output,
+            "next_scheduled_run": pipeline_status.get("next_scheduled_run"),
+            "recent_error": (wf_state.get("errors", [None]) or [None])[-1],
+        })
+
+    # Count by status
+    status_counts = {}
+    for w in workers:
+        s = w["status"]
+        status_counts[s] = status_counts.get(s, 0) + 1
+
+    return {
+        "team_id": "ssg-classes-seo-blog",
+        "parent_agent_id": "ssg-classes",
+        "team_name": "Scottish Stained Glass Classes — SEO Blog Team",
+        "pipeline_name": "Daily SEO Blog Pipeline",
+        "cron_id": "2b6a3ad00735",
+        "cron_schedule": "0 6 * * 1-5",
+        "timezone": "America/Denver",
+        "schedule_label": "Mon–Fri 6:00 AM MT",
+        "model_text": "MiniMax-Text-01",
+        "model_image": "Higgsfield nano_banana_2",
+        "auto_publish": False,
+        "pipeline_terminus": "Ready for manual publish",
+        "current_workflow_id": wf_state.get("workflow_id"),
+        "current_article": pipeline_status.get("current_article"),
+        "primary_keyword": pipeline_status.get("primary_keyword"),
+        "current_stage": wf_stage,
+        "active_worker": active_worker_id,
+        "approval_status": pipeline_status.get("approval_status"),
+        "seo_qa_status": pipeline_status.get("seo_qa_status"),
+        "editorial_qa_status": pipeline_status.get("editorial_qa_status"),
+        "hero_image_status": pipeline_status.get("hero_image_status"),
+        "git_commit": arts.get("git_commit"),
+        "live_url": arts.get("live_url"),
+        "lock": lock_status,
+        "lessons_active": pipeline_status.get("lessons_active", 0),
+        "next_scheduled_run": "2026-07-21T06:00:00-06:00",
+        "warnings": wf_state.get("warnings", []),
+        "errors": wf_state.get("errors", []),
+        "worker_count": len(workers),
+        "status_counts": status_counts,
+        "workers": workers,
+        # Available actions backed by real data
+        "actions": [a for a in [
+            "Run Pipeline Now" if not lock_status.get("locked") else None,
+            "Pause Schedule",
+            "Open Current Workflow" if wf_state.get("workflow_id") else None,
+            "View Lessons",
+            "View Current Draft" if artifact_path("article_draft_tsx") else None,
+            "View Hero Image" if artifact_path("hero_image_local") else None,
+            "Approve" if wf_stage == "Waiting for approval" else None,
+            "Reject with Feedback" if wf_stage == "Waiting for approval" else None,
+            "Mark as Published Manually" if wf_stage in ("Ready for manual publish", "Approved") else None,
+        ] if a],
+    }
+
+
+@app.get("/api/pipeline-teams")
+def get_pipeline_teams():
+    """All pipeline teams with summary info."""
+    team = _build_pipeline_team()
+    return {
+        "pipeline_teams": [team],
+        "total_teams": 1,
+        "total_workers": team["worker_count"],
+        "status_counts": team["status_counts"],
+    }
+
+
+@app.get("/api/pipeline-teams/ssg-classes-seo-blog")
+def get_ssg_pipeline_team():
+    """Full SSG Classes SEO Blog pipeline team — parent + all workers."""
+    return _build_pipeline_team()
+
+
+@app.get("/api/pipeline-teams/ssg-classes-seo-blog/workers")
+def get_ssg_pipeline_workers():
+    """List all SSG pipeline workers with derived status."""
+    team = _build_pipeline_team()
+    return {
+        "workers": team["workers"],
+        "total": team["worker_count"],
+        "active_worker": team["active_worker"],
+        "current_stage": team["current_stage"],
+        "status_counts": team["status_counts"],
+    }
+
+
+@app.get("/api/pipeline-teams/ssg-classes-seo-blog/workers/{worker_id}")
+def get_ssg_pipeline_worker(worker_id: str):
+    """Single worker detail."""
+    team = _build_pipeline_team()
+    for w in team["workers"]:
+        if w["id"] == worker_id:
+            return w
+    raise HTTPException(status_code=404, detail=f"Worker {worker_id} not found")
+
+
+# ─── PFW Content & Publishing Team ───────────────────────────────────────────
+# Workers are subagents managed by PFW_SOCIAL_AGENTS + cron jobs.
+# They are NOT independent Hermes profiles — do not count them as primary agents.
+
+_PFW_WORKERS = [
+    {
+        "id":           "pfwks-seo-creator",
+        "display_name": "SEO Blog Writer",
+        "role_type":    "subagent",
+        "responsibility": "Writes SEO-optimized blog posts for pictureframingworkshop.com. Runs the picture-framing-daily-blog skill at noon daily.",
+        "model":        "glm-5.2",
+        "station":      "SEO Writing",
+        "cron_id":      "f68f645d1c88",
+        "icon":         "✍️",
+        "color":        "#9333ea",
+        "next_run_expr":"0 12 * * *",
+    },
+    {
+        "id":           "pfwks-hero-generator",
+        "display_name": "Hero Image Generator",
+        "role_type":    "subagent",
+        "responsibility": "Generates 16:9 Higgsfield hero images for blog posts and 1:1 social images. Runs alongside pfwks-seo-creator.",
+        "model":        "Higgsfield nano_banana_2",
+        "station":      "Hero Image Studio",
+        "cron_id":      "f68f645d1c88",
+        "icon":         "🎨",
+        "color":        "#ec4899",
+        "next_run_expr":"0 12 * * *",
+    },
+    {
+        "id":           "pfwks-fb-poster",
+        "display_name": "Facebook Poster",
+        "role_type":    "subagent",
+        "responsibility": "Posts prepared social content to the PFW Facebook page. Runs twice daily Mon–Sat (morning + afternoon).",
+        "model":        "glm-5.2",
+        "station":      "Facebook Publishing",
+        "cron_id":      "3884b327dbcc",
+        "icon":         "📘",
+        "color":        "#1877f2",
+        "next_run_expr":"0 16 * * 1-6",
+    },
+    {
+        "id":           "pfwks-ig-poster",
+        "display_name": "Instagram Poster",
+        "role_type":    "subagent",
+        "responsibility": "Posts prepared social content to the PFW Instagram profile. Runs twice daily Mon–Sat alongside Facebook.",
+        "model":        "glm-5.2",
+        "station":      "Instagram Publishing",
+        "cron_id":      "3884b327dbcc",
+        "icon":         "📸",
+        "color":        "#e1306c",
+        "next_run_expr":"0 16 * * 1-6",
+    },
+    {
+        "id":           "pfwks-pin-poster",
+        "display_name": "Pinterest Poster",
+        "role_type":    "subagent",
+        "responsibility": "Posts to PFW Pinterest. OAuth pending trial approval — connection required before posting resumes.",
+        "model":        "glm-5.2",
+        "station":      "Pinterest Publishing",
+        "cron_id":      "3884b327dbcc",
+        "icon":         "📌",
+        "color":        "#e60023",
+        "next_run_expr":"0 16 * * 1-6",
+    },
+    {
+        "id":           "pfwks-video-producer",
+        "display_name": "Video Producer",
+        "role_type":    "subagent",
+        "responsibility": "Creates TikTok/Reels short-form video content for PFW. Runs Tue & Fri at 11 AM MT via pfwks-video-weekly skill.",
+        "model":        "glm-5.2",
+        "station":      "Video Production",
+        "cron_id":      "2fbb55434439",
+        "icon":         "🎬",
+        "color":        "#8b5cf6",
+        "next_run_expr":"0 17 * * 2,5",
+    },
+]
+
+# Map cron_id → last_run, next_run, status from automation health data
+def _pfw_cron_status() -> dict:
+    """Fetch automation health and return per-cron metadata."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8765/api/automations/v2/health", timeout=3) as r:
+            data = json.loads(r.read())
+        result = {}
+        for auto in data.get("business_automations", []):
+            cid = auto.get("id")
+            if cid:
+                result[cid] = {
+                    "display_status": auto.get("display_status", "Unknown"),
+                    "next_run": auto.get("next_run"),
+                    "last_run": auto.get("last_run"),
+                    "last_error": auto.get("last_error"),
+                    "consecutive_failures": auto.get("consecutive_failures", 0),
+                }
+            for sub in auto.get("sub_runs", []):
+                sid = sub.get("id")
+                if sid:
+                    result[sid] = {
+                        "display_status": sub.get("display_status", "Unknown"),
+                        "next_run": sub.get("next_run"),
+                        "last_run": sub.get("last_run"),
+                        "last_error": sub.get("last_error"),
+                        "consecutive_failures": sub.get("consecutive_failures", 0),
+                    }
+        return result
+    except Exception:
+        return {}
+
+
+def _derive_pfw_status(worker: dict, cron_info: dict, running_task_assignees: set) -> str:
+    """Derive accurate PFW worker status from real data."""
+    wid = worker["id"]
+
+    # Actively running task in kanban.db?
+    if wid in running_task_assignees:
+        return "working"
+
+    cid = worker.get("cron_id")
+    ci  = cron_info.get(cid, {})
+
+    # Pinterest is always blocked until OAuth approved
+    if wid == "pfwks-pin-poster":
+        return "blocked"
+
+    # Cron has consecutive failures?
+    if ci.get("consecutive_failures", 0) > 0 or ci.get("display_status") == "Failed":
+        return "failed"
+
+    # Cron is healthy and has a next_run → scheduled
+    if ci.get("next_run") and ci.get("display_status") in ("Healthy", "Scheduled", "ok"):
+        return "scheduled"
+
+    # Otherwise idle
+    return "idle"
+
+
+def _build_pfw_team() -> dict:
+    """Build the full PFW Content & Publishing team object from real data."""
+    cron_info = _pfw_cron_status()
+
+    # Get running task assignees from kanban DB
+    running_assignees: set = set()
+    try:
+        import sqlite3
+        db_path = Path.home() / ".hermes" / "kanban.db"
+        if db_path.exists():
+            con = sqlite3.connect(str(db_path))
+            con.row_factory = sqlite3.Row
+            rows = con.execute(
+                "SELECT assignee FROM tasks WHERE status IN ('running','in_progress','working','RUNNING') AND assignee IS NOT NULL"
+            ).fetchall()
+            running_assignees = {r["assignee"] for r in rows}
+            con.close()
+    except Exception:
+        pass
+
+    # Get latest task per PFW agent for last_active
+    latest_tasks: dict = {}
+    try:
+        import sqlite3
+        db_path = Path.home() / ".hermes" / "kanban.db"
+        if db_path.exists():
+            con = sqlite3.connect(str(db_path))
+            con.row_factory = sqlite3.Row
+            rows = con.execute(
+                """SELECT assignee, title, status, completed_at, created_at
+                   FROM tasks WHERE assignee LIKE 'pfwks-%'
+                   ORDER BY created_at DESC"""
+            ).fetchall()
+            for r in rows:
+                if r["assignee"] not in latest_tasks:
+                    latest_tasks[r["assignee"]] = dict(r)
+            con.close()
+    except Exception:
+        pass
+
+    workers = []
+    for w in _PFW_WORKERS:
+        status   = _derive_pfw_status(w, cron_info, running_assignees)
+        cid      = w.get("cron_id", "")
+        ci       = cron_info.get(cid, {})
+        lt       = latest_tasks.get(w["id"], {})
+
+        workers.append({
+            "id":                w["id"],
+            "parent_agent_id":   "picture-framing-brand-lead",
+            "team":              "pfw-content-publishing",
+            "display_name":      w["display_name"],
+            "role_type":         w["role_type"],
+            "responsibility":    w["responsibility"],
+            "model":             w["model"],
+            "station":           w["station"],
+            "icon":              w["icon"],
+            "color":             w["color"],
+            "status":            status,
+            "current_workflow_id": None,
+            "current_article":   None,
+            "current_stage":     None,
+            "started_at":        None,
+            "last_active_at":    lt.get("completed_at") or lt.get("created_at"),
+            "last_completed_at": lt.get("completed_at") if lt.get("status") == "completed" else None,
+            "last_output":       lt.get("title"),
+            "next_scheduled_run": ci.get("next_run"),
+            "cron_status":       ci.get("display_status"),
+            "recent_error":      ci.get("last_error"),
+            "consecutive_failures": ci.get("consecutive_failures", 0),
+        })
+
+    status_counts: dict = {}
+    for w in workers:
+        s = w["status"]
+        status_counts[s] = status_counts.get(s, 0) + 1
+
+    # Current workflows from automation health
+    workflows = []
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8765/api/automations/v2/health", timeout=3) as r:
+            adata = json.loads(r.read())
+        for a in adata.get("business_automations", []):
+            workflows.append({
+                "name":           a.get("display_label", a.get("name", "?")),
+                "next_run":       a.get("next_run") or (a.get("sub_runs", [{}])[0].get("next_run") if a.get("sub_runs") else None),
+                "status":         a.get("display_status"),
+                "last_run":       a.get("last_run"),
+                "last_error":     a.get("last_error"),
+            })
+    except Exception:
+        pass
+
+    return {
+        "team_id":          "pfw-content-publishing",
+        "parent_agent_id":  "picture-framing-brand-lead",
+        "team_name":        "Picture Framing Workshop — Content & Publishing Team",
+        "pipeline_name":    "Content & Publishing Pipeline",
+        "company":          "Picture Framing Workshop",
+        "site_url":         "https://pictureframingworkshop.com",
+        "model_text":       "glm-5.2 (ZAI)",
+        "model_image":      "Higgsfield nano_banana_2",
+        "current_article":  None,
+        "current_stage":    None,
+        "active_worker":    next((w["id"] for w in workers if w["status"] == "working"), None),
+        "worker_count":     len(workers),
+        "status_counts":    status_counts,
+        "workers":          workers,
+        "workflows":        workflows,
+        "actions": [
+            "View Daily Blog",
+            "View Social Media",
+            "View Video Reels",
+            "View Tasks",
+            "View Outputs",
+        ],
+    }
+
+
+@app.get("/api/pipeline-teams/pfw-content-publishing")
+def get_pfw_team():
+    """PFW Content & Publishing team — parent + all workers."""
+    return _build_pfw_team()
+
+
+@app.get("/api/pipeline-teams/pfw-content-publishing/workers")
+def get_pfw_workers():
+    team = _build_pfw_team()
+    return {"workers": team["workers"], "total": team["worker_count"],
+            "status_counts": team["status_counts"]}
+
+
+@app.get("/api/pipeline-teams/pfw-content-publishing/workers/{worker_id}")
+def get_pfw_worker(worker_id: str):
+    team = _build_pfw_team()
+    for w in team["workers"]:
+        if w["id"] == worker_id:
+            return w
+    raise HTTPException(status_code=404, detail=f"Worker {worker_id} not found")
+
+
+# ─── Unified /api/teams ───────────────────────────────────────────────────────
+
+@app.get("/api/teams")
+def get_all_teams():
+    """All specialized teams — normalized structure.
+    10 primary Hermes profiles are NOT included here.
+    PFW subagents are listed under their team, not as primary agents.
+    SSG Blog workers are skills under ssg-classes.
+    """
+    ssg  = _build_pipeline_team()
+    pfw  = _build_pfw_team()
+
+    # Totals
+    all_workers = ssg["workers"] + pfw["workers"]
+    total_active = sum(1 for w in all_workers if w["status"] in ("working", "waiting_approval"))
+    total_scheduled = sum(1 for w in all_workers if w["status"] == "scheduled")
+    total_failed    = sum(1 for w in all_workers if w["status"] == "failed")
+    total_waiting   = sum(1 for w in all_workers if w["status"] == "waiting_approval")
+    total_blocked   = sum(1 for w in all_workers if w["status"] == "blocked")
+    total_idle      = sum(1 for w in all_workers if w["status"] == "idle")
+
+    return {
+        "primary_agent_count":  len(SGC_PROFILES),      # 10 real profiles
+        "team_count":           2,
+        "total_pipeline_workers": len(all_workers),
+        "workers_active_now":   total_active,
+        "workers_scheduled":    total_scheduled,
+        "workers_waiting_approval": total_waiting,
+        "workers_failed":       total_failed,
+        "workers_blocked":      total_blocked,
+        "workers_idle":         total_idle,
+        "teams": [
+            {
+                "id":              ssg["team_id"],
+                "display_name":    ssg["team_name"],
+                "parent_agent_id": ssg["parent_agent_id"],
+                "company":         "Scottish Stained Glass Classes",
+                "worker_count":    ssg["worker_count"],
+                "status_counts":   ssg["status_counts"],
+                "current_article": ssg["current_article"],
+                "current_stage":   ssg["current_stage"],
+                "active_worker":   ssg["active_worker"],
+                "schedule":        ssg.get("schedule_label", "Mon–Fri 6 AM MT"),
+                "next_scheduled_run": ssg.get("next_scheduled_run"),
+                "model_text":      ssg["model_text"],
+                "model_image":     ssg["model_image"],
+                "actions":         ssg["actions"],
+            },
+            {
+                "id":              pfw["team_id"],
+                "display_name":    pfw["team_name"],
+                "parent_agent_id": pfw["parent_agent_id"],
+                "company":         pfw["company"],
+                "worker_count":    pfw["worker_count"],
+                "status_counts":   pfw["status_counts"],
+                "current_article": pfw["current_article"],
+                "current_stage":   pfw["current_stage"],
+                "active_worker":   pfw["active_worker"],
+                "schedule":        "Daily blog noon, social Mon–Sat, video Tue+Fri",
+                "next_scheduled_run": (pfw["workflows"][0]["next_run"] if pfw["workflows"] else None),
+                "model_text":      pfw["model_text"],
+                "model_image":     pfw["model_image"],
+                "actions":         pfw["actions"],
+            },
+        ],
     }

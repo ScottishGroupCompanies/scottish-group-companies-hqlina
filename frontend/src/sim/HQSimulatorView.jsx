@@ -35,6 +35,12 @@ const PRESETS = {
   publishing: { x: -649, y: -454, zoom: 1.55, label: 'Publishing',    key: '5' },
   //               center occupied working agents automatically
   active:     { x: 476,  y: 14,   zoom: 0.85, label: 'Active Agents', key: '6' },
+  // ── Phase D.2A — vertical-slice isolation: 4 VS agents only ────────────────
+  // Center: midpoint of Research(3,1)..QA(12,1) ≈ gx=7.5, gy=1
+  // W=1280, H=581, TW=128, TH=64, zoom=1.35
+  // x = W/2 - (gx-gy)*(TW*zoom/2) = 640 - (6.5)*86.4 ≈ 78
+  // y = H/2 - (gx+gy)*(TH*zoom/2) = 290 - (8.5)*43.2 ≈ -77
+  vs_slice:   { x: 78,   y: -77,  zoom: 1.35, label: 'Phase D Slice', key: '7', vsOnly: true },
 };
 
 /* ── Camera lerp hook ──────────────────────────────────────────── */
@@ -477,7 +483,7 @@ export default function HQSimulatorView() {
 
   // Keyboard shortcuts
   useEffect(() => {
-    const PRESET_KEYS = { '1':'full','2':'ssg','3':'pfw','4':'approval','5':'publishing','6':'active' };
+    const PRESET_KEYS = { '1':'full','2':'ssg','3':'pfw','4':'approval','5':'publishing','6':'active','7':'vs_slice' };
     const h = e => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       if (PRESET_KEYS[e.key]) setPreset(PRESET_KEYS[e.key]);
@@ -595,6 +601,7 @@ export default function HQSimulatorView() {
               setCam={setCam}
               demoOverrides={demoOverrides}
               onSimStats={setSimStats}
+              vsOnly={PRESETS[preset]?.vsOnly}
             />
           </Suspense>
         )}

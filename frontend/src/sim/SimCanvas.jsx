@@ -245,7 +245,7 @@ function stepPath(agent, dt) {
   agent._gx = agent._fx; agent._gy = agent._fy;
 }
 
-export default function SimCanvas({ data, onSelectAgent, cam, setCam, demoOverrides, onSimStats }) {
+export default function SimCanvas({ data, onSelectAgent, cam, setCam, demoOverrides, onSimStats, vsOnly }) {
   const canvasRef   = useRef(null);
   const agentsRef   = useRef([]);
   const camRef      = useRef(cam);
@@ -254,9 +254,11 @@ export default function SimCanvas({ data, onSelectAgent, cam, setCam, demoOverri
   const lastTimeRef = useRef(null);
   const statsFrameRef = useRef(0);
 
-  // Keep demoOverrides in ref so RAF loop reads latest without re-subscribing
+  // Keep demoOverrides and vsOnly in ref so RAF loop reads latest without re-subscribing
   const demoRef = useRef(demoOverrides);
   useEffect(() => { demoRef.current = demoOverrides; }, [demoOverrides]);
+  const vsOnlyRef = useRef(vsOnly);
+  useEffect(() => { vsOnlyRef.current = vsOnly; }, [vsOnly]);
   const onSimStatsRef = useRef(onSimStats);
   useEffect(() => { onSimStatsRef.current = onSimStats; }, [onSimStats]);
   useEffect(() => { camRef.current = cam; }, [cam]);
@@ -331,7 +333,7 @@ export default function SimCanvas({ data, onSelectAgent, cam, setCam, demoOverri
         canvas.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
       }
 
-      renderWorld(canvas, agentsRef.current, outputs || [], data.approvals || [], cam, t);
+      renderWorld(canvas, agentsRef.current, outputs || [], data.approvals || [], cam, t, vsOnlyRef.current);
       frameRef.current = requestAnimationFrame(loop);
     }
 
