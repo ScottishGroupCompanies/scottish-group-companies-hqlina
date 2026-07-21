@@ -347,19 +347,19 @@ const FMAP=[
   [10,0,'glass',{side:'left'}],[10,1,'glass',{side:'left'}],
   [13,0,'glass',{side:'right'}],[13,1,'glass',{side:'right'}],
 
-  // Corridor row 3 — directional markers every 3 tiles
+  // Corridor row 3 — directional markers, 2 plants only at ends
   [1,3,'corridor-arrow',{dir:'right'}],[5,3,'corridor-arrow',{dir:'right'}],
   [9,3,'corridor-arrow',{dir:'right'}],[13,3,'corridor-arrow',{dir:'right'}],
-  [2,3,'plant',{sz:0.7}],[7,3,'plant',{sz:0.7}],[11,3,'plant',{sz:0.7}],
+  [4,3,'plant',{sz:0.7}],[12,3,'plant',{sz:0.7}],
 
-  // Collaboration (gx=0-7,gy=4)
+  // Collaboration (gx=0-7,gy=4) — one plant
   [3,4,'roundtable',{amber:false}],[5,4,'roundtable',{amber:false}],
-  [1,4,'plant',{sz:1.2}],[6,4,'plant',{sz:1.0}],
+  [1,4,'plant',{sz:1.1}],
   [2,4,'chair',{col:C.chair_dark}],[4,4,'chair',{col:C.chair_dark}],
 
-  // Approval (gx=10-13,gy=4-6) — amber glass room
+  // Approval (gx=10-13,gy=4-6) — amber glass room, 1 plant
   [11,4,'roundtable',{amber:true}],[11,5,'roundtable',{amber:true}],
-  [10,4,'plant',{sz:1.0}],[12,5,'plant',{sz:0.9}],
+  [12,5,'plant',{sz:0.9}],
   [10,5,'chair',{col:'#5a4010'}],[12,4,'chair',{col:'#5a4010'}],
   [10,4,'pendant',{}],[11,5,'pendant',{}],
   // Approval glass walls
@@ -368,25 +368,23 @@ const FMAP=[
   // Publishing (gx=14,gy=0-6)
   [14,0,'desk',{col:C.desk_white,s:0.78}],[14,0,'chair',{col:'#2a4a3a'}],[14,0,'pendant',{}],
   [14,1,'desk',{col:C.desk_white,s:0.78}],[14,1,'chair',{col:'#2a4a3a'}],
-  [14,4,'desk',{col:C.desk_white,s:0.78}],[14,4,'chair',{col:'#2a4a3a'}],[14,3,'plant',{sz:1.1}],
+  [14,4,'desk',{col:C.desk_white,s:0.78}],[14,4,'chair',{col:'#2a4a3a'}],
 
   // Deliverables wall (gx=15)
-  [15,1,'pinboard',{}],[15,4,'plant',{sz:1.2}],
+  [15,1,'pinboard',{}],
 
-  // PFW zone (gx=0-5,gy=5-6) — purple desks
+  // PFW zone (gx=0-5,gy=5-6) — purple desks, 1 plant
   [0,5,'desk',{col:'#7a4a90'}],[0,5,'chair',{col:'#3a1a50'}],[0,5,'pendant',{}],
   [1,5,'desk',{col:'#7a4a90'}],[1,5,'chair',{col:'#3a1a50'}],
   [2,5,'desk',{col:'#7a4a90'}],[2,5,'chair',{col:'#3a1a50'}],
   [3,5,'desk',{col:'#7a4a90'}],[3,5,'chair',{col:'#3a1a50'}],[4,5,'plant',{sz:1.0}],
   [5,5,'desk',{col:'#7a4a90'}],[5,5,'chair',{col:'#3a1a50'}],
 
-  // Lower corridor row 7 — subtle markers
+  // Lower corridor row 7 — arrows only
   [3,7,'corridor-arrow',{dir:'right'}],[8,7,'corridor-arrow',{dir:'right'}],
-  [1,7,'plant',{sz:0.6}],[6,7,'plant',{sz:0.6}],
 
   // Server room (gx=0-4,gy=8)
   [0,8,'server',{}],[1,8,'server',{}],[3,8,'server',{}],[4,8,'server',{}],
-  [2,8,'plant',{sz:0.7}],
 ];
 
 function drawFurnitureItem(ctx,gx,gy,type,params,cam){

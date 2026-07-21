@@ -245,14 +245,20 @@ function stepPath(agent, dt) {
   agent._gx = agent._fx; agent._gy = agent._fy;
 }
 
-export default function SimCanvas({ data, onSelectAgent, cam, setCam }) {
+export default function SimCanvas({ data, onSelectAgent, cam, setCam, demoOverrides, onSimStats }) {
   const canvasRef   = useRef(null);
   const agentsRef   = useRef([]);
   const camRef      = useRef(cam);
   const dragRef     = useRef({ dragging: false, lx: 0, ly: 0 });
   const frameRef    = useRef(null);
   const lastTimeRef = useRef(null);
+  const statsFrameRef = useRef(0);
 
+  // Keep demoOverrides in ref so RAF loop reads latest without re-subscribing
+  const demoRef = useRef(demoOverrides);
+  useEffect(() => { demoRef.current = demoOverrides; }, [demoOverrides]);
+  const onSimStatsRef = useRef(onSimStats);
+  useEffect(() => { onSimStatsRef.current = onSimStats; }, [onSimStats]);
   useEffect(() => { camRef.current = cam; }, [cam]);
 
   const { primaryAgents, ssgTeam, pfwTeam, outputs } = data;
@@ -291,8 +297,27 @@ export default function SimCanvas({ data, onSelectAgent, cam, setCam }) {
       const cam = camRef.current;
 
       for (const agent of agentsRef.current) {
+        // Demo override injection: force status/stage without touching backend
+        const ov = demoRef.current?.[agent.id];
+        if (ov) {
+          if (ov.status    !== undefined) agent.status       = ov.status;
+          if (ov.stage     !== undefined) agent.current_stage = ov.stage;
+          if (ov.task_type !== undefined) agent.current_task_type = ov.task_type;
+        }
         tickAgent(agent, dt);
         stepPath(agent, dt);
+      }
+
+      // Emit live sim stats every 30 frames (~0.5s)
+      if (onSimStatsRef.current && ++statsFrameRef.current % 30 === 0) {
+        let working = 0, waiting = 0, blocked = 0;
+        for (const a of agentsRef.current) {
+          const s = a._simState;
+          if (s === 'working' || s === 'walking' || s === 'success') working++;
+          else if (s === 'presenting') waiting++;
+          else if (s === 'blocked') blocked++;
+        }
+        onSimStatsRef.current({ working, waiting, blocked, total: agentsRef.current.length });
       }
 
       const parent = canvas.parentElement;
