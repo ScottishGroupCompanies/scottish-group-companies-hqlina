@@ -17,20 +17,27 @@ import { AGENT_HOME, WORKER_HOME } from './stationMap.js';
 
 const SimCanvas = lazy(() => import('./SimCanvas.jsx'));
 
-/* ── Camera presets (centered on zone) ─────────────────────────── */
-// cam = {x, y, zoom} where x,y are canvas offsets
+/* ── Camera presets ─────────────────────────────────────────────── */
+// cam.x = W/2 - (gx-gy)*(TW*zoom/2)  W=1280
+// cam.y = H/2 - (gx+gy)*(TH*zoom/2)  H=581
+// TW=128, TH=64
 const PRESETS = {
-  full:       { x: 466,  y: 8,    zoom: 0.68, label: 'Full HQ',         key: '1' },
-  ssg:        { x: 580,  y: 60,   zoom: 1.10, label: 'SSG Classes',     key: '2' },
-  pfw:        { x: 680,  y: -30,  zoom: 1.10, label: 'PFW Team',        key: '3' },
-  approval:   { x: 120,  y: -80,  zoom: 1.40, label: 'Approval Room',   key: '4' },
-  publishing: { x: -40,  y: 40,   zoom: 1.40, label: 'Publishing',      key: '5' },
-  active:     { x: 466,  y: 8,    zoom: 0.68, label: 'Active Agents',   key: '6' },
+  //               gx=8,gy=4 center → shows whole grid
+  full:       { x: 476,  y: 14,   zoom: 0.72, label: 'Full HQ',       key: '1' },
+  //               center gx=3,gy=0.5 (research/writing top half)
+  ssg:        { x: 420,  y: 220,  zoom: 1.22, label: 'SSG Classes',   key: '2' },
+  //               center gx=2,gy=5 (pfw zone)
+  pfw:        { x: 874,  y: 17,   zoom: 1.22, label: 'PFW Team',      key: '3' },
+  //               center gx=11,gy=5 → x=640-(11-5)*99.2=44, y=290-(16)*49.6=-504
+  approval:   { x: 44,   y: -504, zoom: 1.55, label: 'Approval Room', key: '4' },
+  //               center gx=14,gy=1 → x=640-(13)*99.2=-649, y=290-(15)*49.6=-454
+  publishing: { x: -649, y: -454, zoom: 1.55, label: 'Publishing',    key: '5' },
+  active:     { x: 476,  y: 14,   zoom: 0.72, label: 'Active Agents', key: '6' },
 };
 
 /* ── Camera lerp hook ──────────────────────────────────────────── */
 function useCameraLerp(target) {
-  const [cam, setCamRaw] = useState({ x: 466, y: 8, zoom: 0.68 });
+  const [cam, setCamRaw] = useState({ x: 476, y: 14, zoom: 0.72 });
   const targetRef = useRef(cam);
   const rafRef    = useRef(null);
 
@@ -156,34 +163,35 @@ function AgentDrawer({ agent, onClose, onAssign }) {
   );
 }
 
-/* ── Agent name badge overlays — progressive disclosure ─────────── */
+/* ── Agent name badges — hover + active states only ────────────── */
 function AgentBadges({ agents, cam, canvasRect, onSelect }) {
   const [hoverId, setHoverId] = useState(null);
   if (!canvasRect) return null;
 
-  // Show badge only for: active workers, approval-state agents, or hovered
   return (
     <div style={{ position:'absolute', inset:0, pointerEvents:'none', overflow:'hidden' }}>
       {agents.filter(a => {
         if (a._gy === undefined) return false;
-        const visible = a.status === 'working' || a.status === 'waiting_approval'
-          || a.status === 'blocked' || a.id === hoverId;
-        // At high zoom, show all
-        return visible || cam.zoom >= 1.1;
+        // Show badge: hovered, working, approval-waiting, blocked
+        // At very high zoom show all primary agents
+        const isActive = a.status === 'working' || a.status === 'waiting_approval' || a.status === 'blocked';
+        const isHover  = a.id === hoverId;
+        const highZoom = cam.zoom >= 1.5 && !a._isWorker;
+        return isActive || isHover || highZoom;
       }).map(agent => {
         const { sx, sy } = charScreenPos(agent._gx ?? agent._homeGx, agent._gy ?? agent._homeGy, cam);
         const statusColor = {
-          working:'#3b82f6', waiting_approval:'#f59e0b', idle:'#374151',
+          working:'#22c55e', waiting_approval:'#f59e0b', idle:'#334155',
           scheduled:'#6366f1', blocked:'#ef4444', failed:'#dc2626',
-        }[agent.status] || '#374151';
-        const charH = 140 * cam.zoom;
+        }[agent.status] || '#334155';
+        const charH = 130 * cam.zoom;
         if (sx < -60 || sx > canvasRect.width + 60 || sy < -60 || sy > canvasRect.height + 60) return null;
         const isActive = agent.status === 'working' || agent.status === 'waiting_approval';
         return (
           <div key={agent.id} style={{
-            position:'absolute', left: sx - 52, top: sy - charH - 6,
+            position:'absolute', left: sx - 48, top: sy - charH - 4,
             pointerEvents:'auto', cursor:'pointer',
-            transform: `scale(${Math.min(1, cam.zoom)})`,
+            transform: `scale(${Math.min(1, cam.zoom * 0.9)})`,
             transformOrigin: 'bottom center',
           }}
             onClick={e => { e.stopPropagation(); onSelect?.(agent); }}
@@ -191,19 +199,19 @@ function AgentBadges({ agents, cam, canvasRect, onSelect }) {
             onMouseLeave={() => setHoverId(null)}
           >
             <div style={{
-              background: isActive ? 'rgba(5,11,24,.96)' : 'rgba(5,11,24,.78)',
+              background: isActive ? 'rgba(5,11,24,.96)' : 'rgba(5,11,24,.80)',
               border:`1px solid ${statusColor}`,
-              borderRadius:8, padding:'3px 8px', whiteSpace:'nowrap',
+              borderRadius:7, padding:'2px 7px', whiteSpace:'nowrap',
               fontSize:10, fontWeight:600, color:'#e2e8f0',
               backdropFilter:'blur(8px)',
-              boxShadow: isActive ? `0 0 12px ${statusColor}55` : 'none',
-              minWidth:80, textAlign:'center',
+              boxShadow: isActive ? `0 0 10px ${statusColor}44` : 'none',
+              minWidth:76, textAlign:'center',
             }}>
-              <span style={{ color:statusColor, marginRight:4 }}>●</span>
+              <span style={{ color:statusColor, marginRight:3 }}>●</span>
               {agent.display_name || agent.label || agent.id}
               {isActive && agent.current_stage && (
                 <div style={{ fontSize:8, color:'#64748b', marginTop:1 }}>
-                  {agent.current_stage.slice(0,26)}
+                  {agent.current_stage.slice(0,24)}
                 </div>
               )}
             </div>

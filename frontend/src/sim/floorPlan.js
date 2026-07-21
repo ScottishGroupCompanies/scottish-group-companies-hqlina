@@ -1,10 +1,5 @@
 /**
- * floorPlan.js — Compact 16×10 HQ grid.
- *
- * Reduced from 24×10 → 16×10 to eliminate dead space.
- * Every column is occupied.  Clear zone boundaries.
- *
- * Zone layout (top = back-left in isometric view):
+ * floorPlan.js — Compact 16×9 HQ grid (was 16×10, dropped empty server row 9).
  *
  *    0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15
  * 0 [di][di][rs][rs][rs][wr][wr][im][im][dv][dv][qa][qa][ap][pu][dl]
@@ -16,7 +11,6 @@
  * 6 [pf][pf][pf][ G][ G][ G][ G][ G][tr][ G][ G][ G][ G][ap][pu][dl]
  * 7 [ G][ G][ G][ G][ G][ G][ G][ G][ G][ G][ G][ G][ G][ G][ G][ G]
  * 8 [sv][sv][ G][sv][sv][ G][ G][ G][ G][ G][ G][ G][ G][ G][ G][ G]
- * 9 [sv][sv][ G][sv][sv][ G][ G][ G][ G][ G][ G][ G][ G][ G][ G][ G]
  *
  * di=Director  rs=Research/SEO  wr=Writing  im=Image   dv=Dev/Automation
  * qa=QA Review ap=Approval      pu=Publish  dl=Deliverables
@@ -25,20 +19,20 @@
  */
 
 export const ZONES = {
-  director:     { label: 'Director Office',      color: '#7c5a3a', floorColor: '#b8916a' },
-  research:     { label: 'Research & SEO',        color: '#2a5080', floorColor: '#8a9baa' },
-  writing:      { label: 'Writing Studio',        color: '#3a2880', floorColor: '#8a8acc' },
-  image:        { label: 'Image Studio',          color: '#5a1a90', floorColor: '#6a3a80' },
-  dev:          { label: 'Automation',            color: '#1a5030', floorColor: '#5a8a6a' },
-  qa:           { label: 'QA Review',             color: '#7a5000', floorColor: '#b09060' },
-  approval:     { label: 'Approval Room',         color: '#8a5010', floorColor: '#c4944a' },
-  publishing:   { label: 'Publishing',            color: '#0a6030', floorColor: '#6aaa7a' },
-  deliverables: { label: 'Deliverables',          color: '#6a4010', floorColor: '#a07840' },
-  collab:       { label: 'Collaboration',         color: '#3a3a6a', floorColor: '#7a7aaa' },
-  pfw:          { label: 'PFW Content Team',      color: '#5a1070', floorColor: '#906090' },
-  troubleshoot: { label: 'Troubleshooting',       color: '#7a1010', floorColor: '#aa5050' },
-  server:       { label: 'Server Room',           color: '#0a1a30', floorColor: '#3a5a7a' },
-  corridor:     { label: '',                      color: '#484848', floorColor: '#686868' },
+  director:     { label: 'Director Office',  color: '#7c5a3a', floorColor: '#b8916a' },
+  research:     { label: 'Research & SEO',   color: '#2a5080', floorColor: '#8a9baa' },
+  writing:      { label: 'Writing Studio',   color: '#3a2880', floorColor: '#8a8acc' },
+  image:        { label: 'Image Studio',     color: '#5a1a90', floorColor: '#6a3a80' },
+  dev:          { label: 'Automation',       color: '#1a5030', floorColor: '#5a8a6a' },
+  qa:           { label: 'QA Review',        color: '#7a5000', floorColor: '#b09060' },
+  approval:     { label: 'Approval Room',    color: '#8a5010', floorColor: '#c4944a' },
+  publishing:   { label: 'Publishing',       color: '#0a6030', floorColor: '#6aaa7a' },
+  deliverables: { label: 'Deliverables',     color: '#6a4010', floorColor: '#a07840' },
+  collab:       { label: 'Collaboration',    color: '#3a3a6a', floorColor: '#7a7aaa' },
+  pfw:          { label: 'PFW Content',      color: '#5a1070', floorColor: '#906090' },
+  troubleshoot: { label: 'Troubleshoot',     color: '#7a1010', floorColor: '#aa5050' },
+  server:       { label: 'Server Room',      color: '#0a1a30', floorColor: '#3a5a7a' },
+  corridor:     { label: '',                 color: '#484848', floorColor: '#686868' },
 };
 
 const G = 'corridor';
@@ -47,13 +41,12 @@ export const GRID = [
   ['di', 'di', 'rs', 'rs', 'rs', 'wr', 'wr', 'im', 'im', 'dv', 'dv', 'qa', 'qa', 'ap', 'pu', 'dl'], // 0
   ['di', 'di', 'rs', 'rs', 'rs', 'wr', 'wr', 'im', 'im', 'dv', 'dv', 'qa', 'qa', 'ap', 'pu', 'dl'], // 1
   ['di',  G,   'rs', 'rs',  G,   'wr', 'wr', 'im',  G,   'dv', 'dv', 'qa',  G,   'ap', 'pu', 'dl'], // 2
-  [ G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G  ], // 3 corridor
+  [ G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G  ], // 3 main corridor
   ['co', 'co', 'co', 'co', 'co', 'co', 'co', 'co', 'tr', 'tr', 'ap', 'ap', 'ap', 'ap', 'pu', 'dl'], // 4
   ['pf', 'pf', 'pf', 'pf',  G,   'pf', 'pf',  G,   'tr', 'tr', 'ap', 'ap', 'ap', 'ap', 'pu', 'dl'], // 5
   ['pf', 'pf', 'pf',  G,    G,    G,    G,    G,   'tr',  G,    G,    G,    G,   'ap', 'pu', 'dl'], // 6
-  [ G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G  ], // 7 corridor
+  [ G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G  ], // 7 lower corridor
   ['sv', 'sv',  G,   'sv', 'sv',  G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G  ], // 8
-  ['sv', 'sv',  G,   'sv', 'sv',  G,    G,    G,    G,    G,    G,    G,    G,    G,    G,    G  ], // 9
 ];
 
 const ZONE_MAP = {
@@ -63,7 +56,7 @@ const ZONE_MAP = {
 };
 
 export const GRID_W = 16;
-export const GRID_H  = GRID.length;
+export const GRID_H  = GRID.length; // 9
 
 export function getZone(gx, gy) {
   const row = GRID[gy];
@@ -75,22 +68,25 @@ export function getZone(gx, gy) {
 
 export function isWalkable(gx, gy) {
   if (gx < 0 || gy < 0 || gx >= GRID_W || gy >= GRID_H) return false;
-  return true; // all cells walkable — agents route through corridors naturally
+  return true;
 }
 
-/** Center tile of each zone for label placement */
+/**
+ * Zone label positions — placed at gy=2 (front row of top zones)
+ * or on corridor edge — avoids overlap with agents at gy=0/gy=1
+ */
 export const ZONE_CENTERS = {
-  director:     { gx: 0,  gy: 1  },
-  research:     { gx: 3,  gy: 1  },
-  writing:      { gx: 5,  gy: 1  },
-  image:        { gx: 7,  gy: 1  },
-  dev:          { gx: 9,  gy: 1  },
-  qa:           { gx: 11, gy: 1  },
+  director:     { gx: 0,  gy: 2  },
+  research:     { gx: 3,  gy: 2  },
+  writing:      { gx: 5,  gy: 2  },
+  image:        { gx: 7,  gy: 2  },
+  dev:          { gx: 10, gy: 2  },
+  qa:           { gx: 11, gy: 2  },
   approval:     { gx: 11, gy: 5  },
-  publishing:   { gx: 14, gy: 2  },
-  deliverables: { gx: 15, gy: 2  },
+  publishing:   { gx: 14, gy: 3  },
+  deliverables: { gx: 15, gy: 3  },
   collab:       { gx: 3,  gy: 4  },
-  pfw:          { gx: 2,  gy: 5  },
-  troubleshoot: { gx: 8,  gy: 5  },
+  pfw:          { gx: 2,  gy: 6  },
+  troubleshoot: { gx: 8,  gy: 6  },
   server:       { gx: 1,  gy: 8  },
 };
