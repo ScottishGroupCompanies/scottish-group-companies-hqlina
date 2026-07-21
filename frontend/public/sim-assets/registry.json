@@ -1,0 +1,78 @@
+{
+  "version": "1.0.0",
+  "phase": "D.1 — Vertical Slice",
+  "asset_status": "VERTICAL_SLICE_PRODUCTION",
+  "note": "Characters are PREVIEW ASSET — Higgsfield soft-3D, rembg background removal, normalized to WebP. Halo rings are intentionally stripped and rendered by Canvas2D engine per state for color-control flexibility.",
+  "generation": {
+    "model": "higgsfield nano_banana_2",
+    "resolution": "2k (2048×2048)",
+    "bg_removal": "rembg u2net",
+    "output_format": "WebP q90",
+    "locked_style": "isometric 30-degree elevation, SE camera, top-left warm lighting, soft-3D Sims-style adult proportions"
+  },
+  "agents": {
+    "ssg-classes-keyword-research": {
+      "character_variant": "researcher-01",
+      "description": "Woman, short dark bob, navy blazer, light skin",
+      "asset_status": "PREVIEW ASSET",
+      "base_path": "/sim-assets/characters/researcher/",
+      "sprites": {
+        "idle_se":          "idle-se.webp",
+        "walk_se":          "walk-se.webp",
+        "walk_sw":          "walk-sw.webp",
+        "seated_working":   "seated-working.webp",
+        "standing_working": "standing-working.webp",
+        "reviewing":        "reviewing.webp",
+        "presenting":       "presenting.webp",
+        "waiting_approval": "waiting-approval.webp",
+        "success":          "success.webp"
+      },
+      "fallback": "procedural_canvas2d"
+    },
+    "ssg-classes-blog-writer": {
+      "character_variant": "writer-01",
+      "description": "Woman, hair in bun, grey sweater, medium brown skin",
+      "asset_status": "PREVIEW ASSET",
+      "base_path": "/sim-assets/characters/writer/",
+      "sprites": {
+        "idle_se":        "idle-se.webp",
+        "walk_se":        "walk-se.webp",
+        "walk_sw":        "walk-sw.webp",
+        "seated_working": "seated-working.webp",
+        "presenting":     "presenting.webp",
+        "success":        "success.webp"
+      },
+      "missing": ["walk_sw", "standing_working", "reviewing", "waiting_approval"],
+      "fallback": "procedural_canvas2d"
+    },
+    "ssg-classes-hero-image": {
+      "character_variant": "image-agent-01",
+      "description": "Woman, low bun, navy top, dark skin",
+      "asset_status": "PREVIEW ASSET",
+      "base_path": "/sim-assets/characters/image-agent/",
+      "sprites": {
+        "idle_se":          "idle-se.webp",
+        "walk_se":          "walk-se.webp",
+        "standing_working": "standing-working.webp",
+        "success":          "success.webp"
+      },
+      "missing": ["walk_sw", "seated_working", "reviewing", "presenting", "waiting_approval"],
+      "fallback": "procedural_canvas2d"
+    },
+    "ssg-classes-seo-qa": {
+      "character_variant": "qa-agent-01",
+      "description": "Man, side-part, charcoal suit, light skin",
+      "asset_status": "PREVIEW ASSET",
+      "base_path": "/sim-assets/characters/qa-agent/",
+      "sprites": {
+        "idle_se":        "idle-se.webp",
+        "walk_se":        "walk-se.webp",
+        "seated_working": "seated-working.webp",
+        "reviewing":      "reviewing.webp",
+        "success":        "success.webp"
+      },
+      "missing": ["walk_sw", "standing_working", "presenting", "waiting_approval"],
+      "fallback": "procedural_canvas2d"
+    }
+  }
+}

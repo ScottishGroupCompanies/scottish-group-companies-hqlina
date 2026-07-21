@@ -14,3 +14,5 @@ venv/
 # Env files
 .env
 .env.*
+# Sim asset raw source files (large, regenerable from Higgsfield)
+frontend/public/sim-assets/characters/**/*-raw.png
