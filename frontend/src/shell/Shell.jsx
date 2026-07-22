@@ -19,12 +19,8 @@ const TEAMS = [
   { id: 'pfw-pipeline', label: 'PFW Content Team',   icon: '✦', dotColor: '#7c3aed' },
 ];
 
-// Mission Control — dedicated full-page entry
-const MISSION = { id: 'mission-control', label: 'Mission Control', icon: '⊛' };
-// Phase E: scene-based HQ (primary visual)
-const HQ_SCENE = { id: 'hq-scene', label: 'HQ Simulator', icon: '🏢' };
-// Phase D: procedural simulator — archived as Experimental Simulator
-const SIMULATOR = { id: 'hq-simulator', label: 'Experimental Simulator', icon: '⬡' };
+// Phase H: single canonical AI Headquarters entry
+const AI_HQ = { id: 'ai-headquarters', label: 'AI Headquarters', icon: '🏢' };
 
 export default function Sidebar({ active, onNavigate, approvalCount }) {
   const [teamsOpen, setTeamsOpen] = useState(true);
@@ -119,57 +115,23 @@ export default function Sidebar({ active, onNavigate, approvalCount }) {
         </li>
       </ul>
 
-      {/* HQ Scene (Phase E) — primary visual entry */}
-      <div style={{ marginTop: 'auto', padding: '8px 8px 4px', borderTop: '1px solid #1e3a5f', display:'flex', flexDirection:'column', gap:4 }}>
+      {/* Phase H: single canonical AI Headquarters entry */}
+      <div style={{ marginTop: 'auto', padding: '8px 8px 4px', borderTop: '1px solid #1e3a5f' }}>
         <button
           type="button"
-          onClick={() => onNavigate(HQ_SCENE.id)}
+          onClick={() => onNavigate(AI_HQ.id)}
           style={{
             display: 'flex', alignItems: 'center', gap: 8,
             width: '100%', padding: '9px 12px',
-            fontSize: 'var(--fs-sm)', fontWeight: active === HQ_SCENE.id ? 700 : 600,
-            color: active === HQ_SCENE.id ? '#86efac' : '#10b981',
-            background: active === HQ_SCENE.id ? '#064e3b' : 'transparent',
+            fontSize: 'var(--fs-sm)', fontWeight: active === AI_HQ.id ? 700 : 600,
+            color: active === AI_HQ.id ? '#86efac' : '#10b981',
+            background: active === AI_HQ.id ? '#064e3b' : 'transparent',
             border: '1px solid #064e3b', borderRadius: 'var(--radius-sm)', cursor: 'pointer',
             letterSpacing: '.04em',
           }}
         >
-          <span style={{ fontSize: 14 }}>{HQ_SCENE.icon}</span>
-          <span style={{ flex: 1 }}>{HQ_SCENE.label}</span>
-          {active !== HQ_SCENE.id && <span style={{ fontSize: 9, background: '#10b981', color: '#000', padding: '1px 5px', borderRadius: 3, fontWeight: 700 }}>NEW</span>}
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigate(MISSION.id)}
-          style={{
-            display: 'flex', alignItems: 'center', gap: 8,
-            width: '100%', padding: '9px 12px',
-            fontSize: 'var(--fs-sm)', fontWeight: active === MISSION.id ? 700 : 600,
-            color: active === MISSION.id ? '#93c5fd' : '#3b82f6',
-            background: active === MISSION.id ? '#0d1f3c' : 'transparent',
-            border: '1px solid #1e3a5f', borderRadius: 'var(--radius-sm)', cursor: 'pointer',
-            letterSpacing: '.04em',
-          }}
-        >
-          <span style={{ fontSize: 14 }}>{MISSION.icon}</span>
-          <span style={{ flex: 1 }}>{MISSION.label}</span>
-        </button>
-        {/* Archived experimental renderer */}
-        <button
-          type="button"
-          onClick={() => onNavigate(SIMULATOR.id)}
-          style={{
-            display: 'flex', alignItems: 'center', gap: 8,
-            width: '100%', padding: '6px 12px',
-            fontSize: 10, fontWeight: 500,
-            color: '#334155',
-            background: 'transparent',
-            border: 'none', borderRadius: 'var(--radius-sm)', cursor: 'pointer',
-            letterSpacing: '.04em',
-          }}
-        >
-          <span style={{ fontSize: 12, opacity: .5 }}>{SIMULATOR.icon}</span>
-          <span style={{ flex: 1, opacity: .5 }}>{SIMULATOR.label}</span>
+          <span style={{ fontSize: 14 }}>{AI_HQ.icon}</span>
+          <span style={{ flex: 1 }}>{AI_HQ.label}</span>
         </button>
       </div>
     </nav>

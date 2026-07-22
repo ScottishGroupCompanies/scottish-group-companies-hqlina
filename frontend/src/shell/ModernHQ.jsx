@@ -22,11 +22,8 @@ import CompanyFilter from '../components/CompanyFilter.jsx';
 import SSGPipelineTeamView from '../views/SSGPipelineTeamView.jsx';
 import PFWTeamView from '../views/PFWTeamView.jsx';
 import { lazy, Suspense } from 'react';
-const MissionControlView = lazy(() => import('../views/MissionControlView.jsx'));
-// Phase E: scene-based HQ (primary)
-const HQSceneView        = lazy(() => import('../scene/HQSceneView.jsx'));
-// Phase D: procedural simulator — archived as Experimental Simulator
-const HQSimulatorView    = lazy(() => import('../sim/HQSimulatorView.jsx'));
+// Phase H: single canonical AI Headquarters
+const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
 
 export default function ModernHQ() {
   const data = useHQData();
@@ -202,66 +199,15 @@ export default function ModernHQ() {
         </div>
       </main>
 
-      {/* HQ Scene — Phase E, scene-based (primary visual) */}
-      {section === 'hq-scene' && (
+      {/* Phase H: single canonical AI Headquarters */}
+      {section === 'ai-headquarters' && (
         <div style={{ position:'fixed', inset:0, zIndex:100, display:'flex', flexDirection:'column' }}>
-          <div style={{ position:'absolute', top:10, right:14, zIndex:101 }}>
-            <button onClick={() => setSection('overview')} style={{
-              background:'rgba(5,11,24,.9)', border:'1px solid #1e3a5f', borderRadius:8,
-              color:'#94a3b8', fontSize:11, padding:'5px 12px', cursor:'pointer',
-            }}>
-              ← Exit HQ
-            </button>
-          </div>
-          <Suspense fallback={
-            <div style={{ flex:1, background:'#050b18', display:'flex', alignItems:'center', justifyContent:'center', color:'#3b82f6', fontSize:12, letterSpacing:'.1em' }}>
-              LOADING HQ…
-            </div>
-          }>
-            <HQSceneView />
-          </Suspense>
-        </div>
-      )}
-
-      {/* HQ Simulator — Phase D procedural, archived as Experimental Simulator */}
-      {section === 'hq-simulator' && (
-        <div style={{ position:'fixed', inset:0, zIndex:100, display:'flex', flexDirection:'column' }}>
-          <div style={{ position:'absolute', top:10, right:14, zIndex:101 }}>
-            <button onClick={() => setSection('overview')} style={{
-              background:'rgba(5,24,5,.9)', border:'1px solid #064e3b', borderRadius:8,
-              color:'#86efac', fontSize:11, padding:'5px 12px', cursor:'pointer',
-            }}>
-              ← Exit Simulator
-            </button>
-          </div>
           <Suspense fallback={
             <div style={{ flex:1, background:'#050b18', display:'flex', alignItems:'center', justifyContent:'center', color:'#10b981', fontSize:12, letterSpacing:'.1em' }}>
-              LOADING HQ SIMULATOR…
+              LOADING AI HEADQUARTERS…
             </div>
           }>
-            <HQSimulatorView />
-          </Suspense>
-        </div>
-      )}
-
-      {/* Mission Control — neural ops */}
-      {section === 'mission-control' && (
-        <div style={{ position:'fixed', inset:0, zIndex:100, display:'flex', flexDirection:'column' }}>
-          {/* Thin escape bar */}
-          <div style={{ position:'absolute', top:10, right:14, zIndex:101 }}>
-            <button onClick={() => setSection('overview')} style={{
-              background:'rgba(5,11,24,.9)', border:'1px solid #1e3a5f', borderRadius:8,
-              color:'#94a3b8', fontSize:11, padding:'5px 12px', cursor:'pointer',
-            }}>
-              ← Exit Mission Control
-            </button>
-          </div>
-          <Suspense fallback={
-            <div style={{ flex:1, background:'#050b18', display:'flex', alignItems:'center', justifyContent:'center', color:'#3b82f6', fontSize:12, letterSpacing:'.1em' }}>
-              LOADING NEURAL SCENE…
-            </div>
-          }>
-            <MissionControlView />
+            <AIHeadquarters onExit={() => setSection('overview')} />
           </Suspense>
         </div>
       )}
