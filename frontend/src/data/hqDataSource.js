@@ -165,7 +165,7 @@ function normalizeApproval(raw) {
 
 // ── Build full normalized view model ─────────────────────────────────────────
 function buildViewModel(mode, connStatus, lastUpdated, raw) {
-  const { snapshot, teams, approvalData, activityData, workflows } = raw;
+  const { snapshot, teams, approvalData, activityData, workflows, countersData } = raw;
 
   // Primary agents (not team workers)
   const primaryAgents = (snapshot?.agents || [])
@@ -173,15 +173,17 @@ function buildViewModel(mode, connStatus, lastUpdated, raw) {
     .map(a => normalizeAgent(a));
 
   // Team workers (deduped — never counted as primary)
-  const teamWorkers = [];
+  const workers = [];
   for (const team of (teams?.teams || [])) {
     for (const w of (team.workers || [])) {
-      teamWorkers.push(normalizeAgent(w, { teamId: team.id }));
+      workers.push(normalizeAgent(w, { teamId: team.id }));
     }
   }
 
-  const allAgents = [...primaryAgents, ...teamWorkers];
+  const allAgents = [...primaryAgents, ...workers];
   const summary   = snapshot?.summary || {};
+  // Merge explicit counters endpoint if available (Phase G.4)
+  const explicitCounters = countersData || {};
 
   return {
     mode,
@@ -216,13 +218,16 @@ function buildViewModel(mode, connStatus, lastUpdated, raw) {
     activity:    (activityData?.events || []),
     automations: snapshot?.cron_jobs || [],
     counters: {
-      total:         summary.primary_agents  ?? primaryAgents.length,
-      working:       summary.working         ?? 0,
-      needsApproval: summary.needsApproval   ?? 0,
-      blocked:       summary.blocked         ?? 0,
-      failed:        summary.failed          ?? 0,
-      completedToday: summary.completedToday ?? 0,
-      lastSnapshot:  snapshot?.snapshot_mdt  || null,
+      // Phase G.4: explicit separated counters — prefer /api/hq/counters data
+      total:                explicitCounters.total_primary_agents ?? summary.primary_agents ?? primaryAgents.length,
+      active_primary_agents: explicitCounters.active_primary_agents ?? summary.active_primary_agents ?? 0,
+      nested_team_workers:  explicitCounters.nested_team_workers  ?? summary.pipeline_workers ?? workers.length,
+      working:              explicitCounters.working    ?? summary.working       ?? 0,
+      needsApproval:        explicitCounters.waiting_approval ?? summary.needsApproval ?? 0,
+      blocked:              explicitCounters.blocked    ?? summary.blocked       ?? 0,
+      failed:               summary.failed              ?? 0,
+      completedToday:       summary.completedToday      ?? 0,
+      lastSnapshot:         snapshot?.snapshot_mdt      || null,
     },
     workflows: workflows || [],
   };
@@ -248,16 +253,19 @@ export class LiveHQDataSource {
     const sig = ctrl.signal;
 
     try {
-      const [snapshot, teams, approvalData, activityData, workflowData] = await Promise.all([
-        this._fetch('/api/hq/snapshot', sig),
-        this._fetch('/api/teams',       sig),
-        this._fetch('/api/approvals',   sig),
+      const [snapshot, teams, approvalData, activityData, workflowData, countersData] = await Promise.all([
+        this._fetch('/api/hq/snapshot',  sig),
+        this._fetch('/api/teams',        sig),
+        this._fetch('/api/approvals',    sig),
         this._fetch('/api/activity?limit=20', sig),
         this._fetch('/api/ssg-blog-pipeline/workflows', sig).catch(() => ({ workflows: [] })),
+        // Phase G.4: explicit separated counters (active_primary_agents, nested_team_workers)
+        this._fetch('/api/hq/counters',  sig).catch(() => null),
       ]);
       return buildViewModel('live', 'live', new Date().toISOString(), {
         snapshot, teams, approvalData, activityData,
         workflows: workflowData?.workflows || [],
+        countersData,
       });
     } catch (e) {
       if (e.name === 'AbortError') return null;  // cancelled — not an error

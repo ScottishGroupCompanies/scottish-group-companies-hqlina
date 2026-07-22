@@ -9,81 +9,99 @@ from pathlib import Path
 from typing import Optional
 from fastapi import FastAPI, HTTPException, Header, Request, Response
 
-# ── CF Access JWT validation (Phase G.3) ─────────────────────────────────────
-# When Cloudflare Access is configured, the backend validates Cf-Access-Jwt-Assertion.
-# In development / Quick-Tunnel mode, CF_ACCESS_TEAM_DOMAIN is unset → validation skipped.
-# In production with named tunnel + CF Access, set:
-#   CF_ACCESS_TEAM_DOMAIN=scottishgroupcompanies.cloudflareaccess.com
+# ── CF Access JWT validation (Phase G.4) — full RS256 via PyJWT ──────────────
+# When Cloudflare Access is configured, the backend validates Cf-Access-Jwt-Assertion
+# with full RS256 cryptographic signature verification against CF's public JWKS.
+#
+# To activate, set in the backend environment (never in frontend):
+#   CF_ACCESS_TEAM_DOMAIN=<your-team>.cloudflareaccess.com
 #   CF_ACCESS_AUD=<application audience tag from CF Zero Trust dashboard>
+#
+# Without these vars the backend runs in dev-bypass mode (no JWT required).
 CF_ACCESS_TEAM = os.environ.get("CF_ACCESS_TEAM_DOMAIN", "")
 CF_ACCESS_AUD  = os.environ.get("CF_ACCESS_AUD", "")
-_CF_JWKS_CACHE: dict = {}  # {url: (keys_dict, fetched_at)}
+_CF_JWKS_CACHE: dict = {}  # {url: (public_keys_list, fetched_at)}
 
-def _fetch_cf_jwks(team: str) -> dict:
-    """Fetch CF Access public keys (cached 1h)."""
+def _fetch_cf_public_keys(team: str) -> list:
+    """Fetch CF Access RS256 public keys from JWKS endpoint (cached 1h)."""
     url = f"https://{team}/cdn-cgi/access/certs"
     cached = _CF_JWKS_CACHE.get(url)
     if cached and (time.time() - cached[1]) < 3600:
         return cached[0]
     try:
         with urllib.request.urlopen(url, timeout=5) as r:
-            keys = json.load(r)
-            _CF_JWKS_CACHE[url] = (keys, time.time())
-            return keys
+            jwks = json.load(r)
+        # Convert JWKS to PyJWT public key objects
+        try:
+            import jwt as _jwt
+            from jwt.algorithms import RSAAlgorithm
+            keys = [
+                RSAAlgorithm.from_jwk(json.dumps(k))
+                for k in jwks.get("keys", [])
+                if k.get("use") == "sig"
+            ]
+        except Exception:
+            keys = []
+        _CF_JWKS_CACHE[url] = (keys, time.time())
+        return keys
     except Exception:
-        return {}
+        return []
 
 def validate_cf_jwt(cf_jwt: Optional[str]) -> Optional[dict]:
     """
-    Validate Cf-Access-Jwt-Assertion if CF Access is configured.
-    Returns decoded claims dict on success, None on failure.
-    When CF_ACCESS_TEAM_DOMAIN is not set, returns {} (dev bypass).
+    Validate Cf-Access-Jwt-Assertion header.
+
+    Dev mode (CF_ACCESS_TEAM_DOMAIN unset): pass-through — returns {}.
+    Prod mode: full RS256 signature verification via PyJWT + CF JWKS.
+      Validates: signature, issuer, audience, expiration.
+      Rejects: missing JWT, malformed JWT, expired JWT, wrong audience,
+               wrong issuer, invalid signature.
+    Returns decoded claims dict on success, None on rejection.
     """
     if not CF_ACCESS_TEAM or not CF_ACCESS_AUD:
-        return {}  # Not configured — dev/Quick-Tunnel mode, pass through
+        return {}  # Dev bypass — CF Access not configured
 
     if not cf_jwt:
-        return None  # CF Access configured but no JWT — reject
+        return None  # CF Access active but JWT absent — reject
 
     try:
-        # Minimal JWT decode: split header.payload.signature
-        # Full cryptographic verification requires PyJWT + cryptography
-        # Install: pip install PyJWT[crypto]  (not in current venv)
-        # For now: structural validation + audience check
-        # TODO: upgrade to full RS256 signature verification when
-        #       PyJWT is available in the production venv
-        parts = cf_jwt.split(".")
-        if len(parts) != 3:
-            return None
-        import base64
-        payload_b64 = parts[1] + "=" * (4 - len(parts[1]) % 4)
-        payload = json.loads(base64.urlsafe_b64decode(payload_b64))
-
-        # Validate audience
-        aud = payload.get("aud", [])
-        if isinstance(aud, str):
-            aud = [aud]
-        if CF_ACCESS_AUD not in aud:
+        import jwt as _jwt
+        public_keys = _fetch_cf_public_keys(CF_ACCESS_TEAM)
+        if not public_keys:
+            # JWKS fetch failed — fail closed (deny access)
             return None
 
-        # Validate expiry
-        exp = payload.get("exp", 0)
-        if exp and time.time() > exp:
-            return None
+        last_err = None
+        for pub_key in public_keys:
+            try:
+                payload = _jwt.decode(
+                    cf_jwt,
+                    pub_key,
+                    algorithms=["RS256"],
+                    audience=CF_ACCESS_AUD,
+                    issuer=f"https://{CF_ACCESS_TEAM}",
+                    options={"verify_exp": True, "verify_aud": True, "verify_iss": True},
+                )
+                return payload  # Valid — return claims
+            except _jwt.ExpiredSignatureError:
+                return None   # Expired — reject immediately (no key rotation fallback)
+            except _jwt.InvalidAudienceError:
+                return None   # Wrong audience — reject immediately
+            except _jwt.InvalidIssuerError:
+                return None   # Wrong issuer — reject immediately
+            except _jwt.InvalidSignatureError as e:
+                last_err = e
+                continue      # Try next key (key rotation)
+            except _jwt.DecodeError as e:
+                last_err = e
+                continue
 
-        # Validate issuer matches team domain
-        iss = payload.get("iss", "")
-        if CF_ACCESS_TEAM not in iss:
-            return None
-
-        # NOTE: signature is NOT verified in this stub — only structural/claims validation.
-        # Production hardening: add PyJWT RS256 signature verification against CF JWKS.
-        return payload
-
-    except Exception:
+        # No key validated the signature
         return None
 
-# Dependency for protected read endpoints
+    except Exception:
+        return None  # Fail closed on any unexpected error
+
 def require_cf_auth(cf_access_jwt_assertion: Optional[str] = Header(None)):
     """FastAPI dependency — validates CF Access JWT when CF Access is configured."""
     claims = validate_cf_jwt(cf_access_jwt_assertion)

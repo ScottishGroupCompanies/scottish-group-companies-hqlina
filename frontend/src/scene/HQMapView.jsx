@@ -130,11 +130,19 @@ function Hotspot({ room, state, counts, hovered, onHover, onClick }) {
 
 /* ── Stats bar ───────────────────────────────────────────────────────── */
 function StatsBar({ summary }) {
+  // Phase G.4: distinguish Total Primary / Active Primary / Nested Workers
+  // "Agents" was ambiguous — 0 Active agents ≠ 0 Total agents
   const pills = [
-    { label: 'Working',  value: summary?.working  ?? 0, color: '#22c55e' },
-    { label: 'Approval', value: summary?.needsApproval ?? 0, color: '#f59e0b' },
-    { label: 'Blocked',  value: summary?.blocked  ?? 0, color: '#ef4444' },
-    { label: 'Agents',   value: summary?.primary_agents ?? 0, color: '#3b82f6' },
+    { label: 'Working',  value: summary?.working         ?? 0, color: '#22c55e' },
+    { label: 'Approval', value: summary?.needsApproval   ?? 0, color: '#f59e0b' },
+    { label: 'Blocked',  value: summary?.blocked         ?? 0, color: '#ef4444' },
+    {
+      label: 'Active',
+      value: summary?.active_primary_agents
+        ?? (summary?.working ?? 0),          // fallback: working = active proxy
+      color: '#3b82f6',
+      title: `${summary?.primary_agents ?? 0} total primary · ${summary?.nested_team_workers ?? 0} team workers`,
+    },
   ];
   return (
     <div style={{ display: 'flex', gap: 6 }}>
