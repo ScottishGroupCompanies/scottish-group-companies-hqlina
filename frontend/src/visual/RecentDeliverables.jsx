@@ -24,6 +24,61 @@ const COLOR_BY_STATUS = {
   unknown:   { fg: 'var(--text-muted)', bg: 'var(--bg-subtle)' },
 };
 
+// Channel label fallbacks by output type + platform
+const CHANNEL_FALLBACK = {
+  blog:           'Blog Post',
+  social_post:    'Social Post',
+  image:          'Image',
+  video:          'Video',
+  report:         'Report',
+  document:       'Document',
+  research:       'Research Output',
+  website_update: 'Website Update',
+  other:          'Publishing Output',
+};
+
+const PLATFORM_LABEL = {
+  facebook:  'Facebook',
+  instagram: 'Instagram',
+  pinterest: 'Pinterest',
+  twitter:   'X / Twitter',
+  tiktok:    'TikTok',
+};
+
+/**
+ * Returns a clean, user-facing title.
+ * Rules (in priority order):
+ *   1. Use output.title if it is a meaningful sentence/phrase (not a filename/path)
+ *   2. Use "Untitled <Platform> <Type>" when platform is known
+ *   3. Use "Recent <Type>" as final fallback
+ * Never shows: .md filenames, queue paths, /Users/ paths, ~/.hermes paths
+ */
+function sanitizeTitle(output) {
+  const raw   = (output.title || '').trim();
+  const type  = output.output_type || 'other';
+  const plat  = output.platform || '';
+
+  // Reject raw filenames, queue paths, hermes internal paths
+  const isBadTitle =
+    !raw ||
+    raw.endsWith('.md') ||
+    raw.endsWith('.log') ||
+    raw.endsWith('.json') ||
+    /^social-queue\//i.test(raw) ||
+    /^\/(?:Users|tmp|home)\//i.test(raw) ||
+    /~\/.hermes/i.test(raw) ||
+    /^log\./i.test(raw) ||
+    raw.length < 4;
+
+  if (!isBadTitle) return raw;
+
+  // Build a meaningful fallback
+  const platLabel = PLATFORM_LABEL[plat.toLowerCase()] || '';
+  const typeLabel = CHANNEL_FALLBACK[type] || 'Output';
+  if (platLabel) return `Untitled ${platLabel} ${typeLabel}`;
+  return `Recent ${typeLabel}`;
+}
+
 function OutputCard({ output, onSelect }) {
   const type = output.output_type || 'other';
   const status = output.publish_status || 'unknown';
@@ -51,8 +106,8 @@ function OutputCard({ output, onSelect }) {
             <div style={{
               fontWeight: 600, fontSize: 'var(--fs-sm)',
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-            }} title={output.title}>
-              {output.title || '(untitled)'}
+            }} title={sanitizeTitle(output)}>
+              {sanitizeTitle(output)}
             </div>
             <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
               {output.agent_id}
@@ -98,11 +153,6 @@ function OutputCard({ output, onSelect }) {
             }}>
             Open published
           </a>
-        )}
-        {filePath && (
-          <span style={{ fontSize: 11, color: 'var(--text-faint)', fontFamily: 'var(--font-mono)', alignSelf: 'center' }}>
-            {filePath.split('/').slice(-2).join('/')}
-          </span>
         )}
       </div>
     </div>

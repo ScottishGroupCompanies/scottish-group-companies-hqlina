@@ -137,30 +137,29 @@ export default function OverviewView({
       {/* Featured Visual HQ */}
       <VisualHQ agents={primaryAgents} companyFilter={companyFilter} onOpenFull={onSelectAgent} />
 
-      {/* Mission Control preview card */}
+      {/* AI Headquarters entry card */}
       <section style={{
         background:'linear-gradient(135deg,#050b18 0%,#0d1f3c 100%)',
         border:'1px solid #1e3a5f', borderRadius:16, padding:'20px 24px',
         display:'flex', justifyContent:'space-between', alignItems:'center', gap:20,
       }}>
         <div>
-          <div style={{ fontSize:10, letterSpacing:'.16em', textTransform:'uppercase', color:'#3b82f6', marginBottom:6 }}>
-            ⊛ SGC Neural Operations Center
+          <div style={{ fontSize:10, letterSpacing:'.16em', textTransform:'uppercase', color:'#10b981', marginBottom:6 }}>
+            🏢 Scottish Group · Live Operations
           </div>
           <div style={{ fontSize:18, fontWeight:700, color:'#e2e8f0', marginBottom:6 }}>
-            Mission Control
+            AI Headquarters
           </div>
           <div style={{ fontSize:13, color:'#475569', maxWidth:480 }}>
-            Full-page 3D digital twin · real-time team and workflow visualization ·
-            SSG Blog Pipeline · PFW Content Team · Approval Center · Publishing Vault
+            Live visual operations center for agents, departments, tasks, approvals, and publishing workflows.
           </div>
         </div>
-        <button onClick={() => onNavigate?.('mission-control')} style={{
-          background:'#1d4ed8', border:'none', borderRadius:10, color:'#fff',
+        <button onClick={() => onNavigate?.('ai-headquarters')} style={{
+          background:'#065f46', border:'1px solid #064e3b', borderRadius:10, color:'#86efac',
           fontSize:13, fontWeight:700, padding:'12px 24px', cursor:'pointer', flexShrink:0,
           letterSpacing:'.04em',
         }}>
-          Open Mission Control →
+          Open AI Headquarters →
         </button>
       </section>
 
