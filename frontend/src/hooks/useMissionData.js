@@ -5,7 +5,7 @@
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
 
-const API = 'http://127.0.0.1:8765';
+const API = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const POLL = 8000;
 
 export function useMissionData() {

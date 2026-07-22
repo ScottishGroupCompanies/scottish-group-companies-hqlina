@@ -10,7 +10,7 @@ import TasksByDay from '../visual/TasksByDay.jsx';
 import { relTime, fmtNumber } from '../lib/format.js';
 import { useEffect, useState } from 'react';
 
-const API = 'http://127.0.0.1:8765';
+const API = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
 /* ── Teams Working Now ──────────────────────────────────────────────────── */
 function TeamsWorkingNow({ onNavigate }) {

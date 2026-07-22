@@ -17,7 +17,7 @@ import EmptyState from '../components/EmptyState.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { matchesCompany } from '../components/CompanyFilter.jsx';
 
-const API = 'http://127.0.0.1:8765';
+const API = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
 /* ── Helpers ──────────────────────────────────────────────────────────── */
 function fmt(iso) {

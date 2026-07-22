@@ -1,6 +1,10 @@
 /**
  * ConnectionBar.jsx — Phase G connection status indicator.
- * Shows LIVE / DEMO / STALE / OFFLINE — always explicit, never silent.
+ * Shows LIVE / LIVE — Temp Tunnel / DEMO / STALE / OFFLINE — always explicit.
+ *
+ * Quick Tunnel note: trycloudflare.com URLs are temporary and change on restart.
+ * When the tunnel URL changes, update VITE_API_BASE_URL in .env.production.local
+ * and redeploy: `vercel --prod --yes --cwd frontend`
  */
 import { useState } from 'react';
 
@@ -11,6 +15,11 @@ const STATUS = {
   offline:  { label: 'OFFLINE',  color: '#ef4444', dot: '#f87171',  bg: '#2d0a0a' },
   demo:     { label: 'DEMO',     color: '#fbbf24', dot: '#fbbf24',  bg: '#2d1e00' },
 };
+
+// Quick Tunnel detection — trycloudflare.com is temporary by definition
+function isQuickTunnel(url) {
+  return typeof url === 'string' && url.includes('trycloudflare.com');
+}
 
 function fmt(iso) {
   if (!iso) return '—';
@@ -28,6 +37,7 @@ export default function ConnectionBar({
   onToggleMode,
 }) {
   const [expanded, setExpanded] = useState(false);
+  const quickTunnel = isQuickTunnel(apiBase);
   const s = STATUS[connStatus] || STATUS.offline;
   const pulse = connStatus === 'live' || connStatus === 'updating';
 
@@ -48,7 +58,14 @@ export default function ConnectionBar({
       }} />
 
       {/* Label */}
-      <span style={{ fontWeight: 700, letterSpacing: '.1em', color: s.color }}>{s.label}</span>
+      <span style={{ fontWeight: 700, letterSpacing: '.1em', color: s.color }}>
+        {s.label}
+        {connStatus === 'live' && quickTunnel && (
+          <span style={{ fontWeight: 400, letterSpacing: '.04em', opacity: 0.7, marginLeft: 4 }}>
+            — Temp Tunnel
+          </span>
+        )}
+      </span>
 
       {/* Mode badge (demo data warning) */}
       {mode === 'demo' && (

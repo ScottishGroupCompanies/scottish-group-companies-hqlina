@@ -5,7 +5,7 @@
  */
 import { useState } from 'react';
 
-const API = 'http://127.0.0.1:8765';
+const API = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 // TOKEN intentionally omitted — write endpoints disabled in Phase G read-only slice.
 // Actions requiring auth must go through a server-side proxy (Phase G.2+).
 
@@ -133,7 +133,7 @@ export default function AgentIntelligenceDrawer({ target, onClose, onAssignTask 
       <div style={{ padding:'12px 18px', borderTop:'1px solid #1e3a5f', display:'flex', flexWrap:'wrap', gap:8 }}>
         <ActionBtn label="Assign Task" variant="primary" onClick={() => onAssignTask?.(target)} />
         {target.current_workflow_id && (
-          <ActionBtn label="Open Workflow" onClick={() => window.open(`http://127.0.0.1:8765/api/ssg-blog-pipeline/workflows/${target.current_workflow_id}`,'_blank')} />
+          <ActionBtn label="Open Workflow" onClick={() => window.open(`${API}/api/ssg-blog-pipeline/workflows/${target.current_workflow_id}`,'_blank')} />
         )}
         {target.stage === 'Ready for manual publish' && (
           <ActionBtn label="Mark Published" variant="success"

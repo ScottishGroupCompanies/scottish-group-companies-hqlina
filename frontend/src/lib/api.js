@@ -1,9 +1,14 @@
 /**
  * Thin fetch wrapper for the canonical FastAPI backend.
  * All routes are GET (read-only); POST actions are no-ops until a real endpoint exists.
+ *
+ * BASE resolution:
+ *   - VITE_API_BASE_URL set (e.g. Quick Tunnel) → use that + /api
+ *   - empty / unset → same-origin /api (local dev with Vite proxy)
  */
 
-const BASE = '/api';
+const _VITE_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const BASE = _VITE_BASE ? `${_VITE_BASE}/api` : '/api';
 
 async function get(path, opts = {}) {
   const res = await fetch(`${BASE}${path}`, { signal: opts.signal });
