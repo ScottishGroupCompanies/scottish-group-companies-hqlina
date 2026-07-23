@@ -401,7 +401,7 @@ def get_cron_health():
     except Exception as e:
         return {"status": "error", "error": str(e)}
 
-# ── OpenRouter Cost Intelligence (Phase J.2) — read-only, dev ledger only ──
+# ── OpenRouter Cost Intelligence (Phase J.2, extended in J.4) — read-only ──
 # All routes below are GET-only, read the append-only OpenRouter usage
 # ledger via openrouter_ledger.py (which enforces mode=ro + an explicit
 # column allow-list), and never expose the ledger's filesystem path, any
@@ -409,6 +409,20 @@ def get_cron_health():
 # full security contract.
 import openrouter_ledger as _orl
 
+def _parse_filters(business_unit=None, team_id=None, agent_id=None,
+                    policy_id=None, date_from=None, date_to=None):
+    """Common filter parser — sanitizes optional query params before passing
+    to the ledger adapter. Empty strings are treated as absent."""
+    return {
+        "business_unit": business_unit or None,
+        "team_id": team_id or None,
+        "agent_id": agent_id or None,
+        "policy_id": policy_id or None,
+        "date_from": date_from or None,
+        "date_to": date_to or None,
+    }
+
+# ── J.2 endpoints (kept for backward-compat) ──
 @app.get("/api/openrouter/summary")
 def openrouter_summary():
     return _orl.get_summary()
@@ -444,6 +458,72 @@ def openrouter_unattributed():
 @app.get("/api/openrouter/ledger")
 def openrouter_ledger(limit: int = 200):
     return _orl.get_ledger_rows(limit=limit)
+
+# ── J.4 executive-upgrade endpoints (filter-aware) ──
+@app.get("/api/models/executive-summary")
+def models_executive_summary(business_unit: str = "", team_id: str = "",
+                              agent_id: str = "", policy_id: str = "",
+                              date_from: str = "", date_to: str = ""):
+    return _orl.get_executive_summary(**_parse_filters(business_unit, team_id, agent_id, policy_id, date_from, date_to))
+
+@app.get("/api/models/filter-options")
+def models_filter_options():
+    return _orl.get_filter_options()
+
+@app.get("/api/models/openrouter/by-day")
+def models_openrouter_by_day(business_unit: str = "", team_id: str = "",
+                              agent_id: str = "", policy_id: str = "",
+                              date_from: str = "", date_to: str = ""):
+    return _orl.get_openrouter_by_day(**_parse_filters(business_unit, team_id, agent_id, policy_id, date_from, date_to))
+
+@app.get("/api/models/openrouter/by-model")
+def models_openrouter_by_model(business_unit: str = "", team_id: str = "",
+                                agent_id: str = "", policy_id: str = "",
+                                date_from: str = "", date_to: str = ""):
+    return _orl.get_openrouter_by_model(**_parse_filters(business_unit, team_id, agent_id, policy_id, date_from, date_to))
+
+@app.get("/api/models/openrouter/by-agent")
+def models_openrouter_by_agent(business_unit: str = "", team_id: str = "",
+                                agent_id: str = "", policy_id: str = "",
+                                date_from: str = "", date_to: str = ""):
+    return _orl.get_openrouter_by_agent(**_parse_filters(business_unit, team_id, agent_id, policy_id, date_from, date_to))
+
+@app.get("/api/models/openrouter/by-policy")
+def models_openrouter_by_policy(business_unit: str = "", team_id: str = "",
+                                 agent_id: str = "", policy_id: str = "",
+                                 date_from: str = "", date_to: str = ""):
+    return _orl.get_openrouter_by_policy(**_parse_filters(business_unit, team_id, agent_id, policy_id, date_from, date_to))
+
+@app.get("/api/models/openrouter/fallback-by-day")
+def models_openrouter_fallback_by_day(business_unit: str = "", team_id: str = "",
+                                        agent_id: str = "", policy_id: str = "",
+                                        date_from: str = "", date_to: str = ""):
+    return _orl.get_fallback_events_over_time(**_parse_filters(business_unit, team_id, agent_id, policy_id, date_from, date_to))
+
+@app.get("/api/models/openrouter/failure-reasons")
+def models_openrouter_failure_reasons(business_unit: str = "", team_id: str = "",
+                                        agent_id: str = "", policy_id: str = "",
+                                        date_from: str = "", date_to: str = ""):
+    return _orl.get_failure_reasons(**_parse_filters(business_unit, team_id, agent_id, policy_id, date_from, date_to))
+
+@app.get("/api/models/legacy/summary")
+def models_legacy_summary(business_unit: str = "", team_id: str = "",
+                           agent_id: str = "", policy_id: str = "",
+                           date_from: str = "", date_to: str = ""):
+    return _orl.get_legacy_summary(**_parse_filters(business_unit, team_id, agent_id, policy_id, date_from, date_to))
+
+@app.get("/api/models/combined/summary")
+def models_combined_summary(business_unit: str = "", team_id: str = "",
+                             agent_id: str = "", policy_id: str = "",
+                             date_from: str = "", date_to: str = ""):
+    return _orl.get_combined_summary(**_parse_filters(business_unit, team_id, agent_id, policy_id, date_from, date_to))
+
+@app.get("/api/models/ledger")
+def models_ledger(limit: int = 200, business_unit: str = "", team_id: str = "",
+                   agent_id: str = "", policy_id: str = "",
+                   date_from: str = "", date_to: str = ""):
+    return _orl.get_ledger_rows(limit=limit,
+                                 **_parse_filters(business_unit, team_id, agent_id, policy_id, date_from, date_to))
 
 
 @app.get("/api/office")
