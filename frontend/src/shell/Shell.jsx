@@ -1,7 +1,14 @@
 import { useState, useEffect } from 'react';
 import ConnectionStatus from '../components/ConnectionStatus.jsx';
 
-const SECTIONS = [
+// Presentation Safe Mode — only these routes are shown in navigation.
+// Hidden (Tasks, Approvals, Reports, Settings, SSG Blog Team, PFW Content
+// Team) remain in the codebase but are omitted from the sidebar and are
+// redirected to Overview if opened directly. See PRESENTATION_ROUTES in
+// ModernHQ.jsx for the matching route guard.
+export const PRESENTATION_MODE = true;
+
+const ALL_SECTIONS = [
   { id: 'overview',    label: 'Overview',    icon: '◉' },
   { id: 'agents',      label: 'Agents',      icon: '◇' },
   { id: 'tasks',       label: 'Tasks',       icon: '☷' },
@@ -13,8 +20,15 @@ const SECTIONS = [
   { id: 'settings',    label: 'Settings',    icon: '⚙' },
 ];
 
-// Specialized teams — rendered as a collapsible group below main nav
-const TEAMS = [
+const PRESENTATION_SECTION_IDS = ['overview', 'agents', 'models', 'automations', 'activity'];
+
+const SECTIONS = PRESENTATION_MODE
+  ? ALL_SECTIONS.filter(s => PRESENTATION_SECTION_IDS.includes(s.id))
+  : ALL_SECTIONS;
+
+// Specialized teams — rendered as a collapsible group below main nav.
+// Hidden entirely in Presentation Safe Mode.
+const TEAMS = PRESENTATION_MODE ? [] : [
   { id: 'ssg-pipeline', label: 'SSG Blog Team',      icon: '✦', dotColor: '#3b82f6' },
   { id: 'pfw-pipeline', label: 'PFW Content Team',   icon: '✦', dotColor: '#7c3aed' },
 ];
@@ -67,6 +81,7 @@ export default function Sidebar({ active, onNavigate, approvalCount }) {
         })}
 
         {/* ── Specialized Teams group ─────────────────────────────── */}
+        {TEAMS.length > 0 && (
         <li style={{ marginTop: 8 }}>
           <div style={{ height: 1, background: 'var(--border)', margin: '4px 8px 6px', opacity: .45 }} />
           <button
@@ -113,6 +128,7 @@ export default function Sidebar({ active, onNavigate, approvalCount }) {
             </ul>
           )}
         </li>
+        )}
       </ul>
 
       {/* Phase H: single canonical AI Headquarters entry */}

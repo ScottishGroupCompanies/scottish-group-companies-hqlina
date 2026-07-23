@@ -12,8 +12,8 @@ import { fmtCurrency } from '../lib/format.js';
 export default function CostDisplay({ actual, estimated, unavailable, currency = 'USD', note }) {
   let body, label, color, bg, border;
   if (unavailable || (actual == null && estimated == null)) {
-    label = 'Unavailable';
-    body  = 'No usage data from current provider logs.';
+    label = 'Not connected';
+    body  = 'Provider billing data not connected';
     color = 'var(--text-muted)';
     bg    = 'var(--bg-subtle)';
     border= 'var(--border)';

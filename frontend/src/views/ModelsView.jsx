@@ -57,8 +57,7 @@ export default function ModelsView({ aiTasks, automation, tasks, agents, usage }
         <div>
           <h2>Models &amp; usage</h2>
           <div style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-sm)', marginTop: 4 }}>
-            Real usage data parsed from <code style={{ fontSize: 11 }}>~/.hermes/logs/agent.log</code>.
-            Token counts are real; cost figures require a billing endpoint.
+            Real API call and token usage. Cost figures require a provider billing connection.
           </div>
         </div>
       </header>
@@ -100,7 +99,7 @@ export default function ModelsView({ aiTasks, automation, tasks, agents, usage }
         </section>
         <section className="card" style={{ gridColumn: '1 / -1' }}>
           <h3 style={{ margin: '0 0 12px 0', fontFamily: 'var(--font-display)', fontSize: 'var(--fs-lg)' }}>
-            Real token usage (last {usage?.window_days || 7} days · from agent.log)
+            Real token usage (last {usage?.window_days || 7} days)
           </h3>
           {usage && usage.by_model && usage.by_model.length > 0 ? (
             <UsageTable data={usage.by_model} total={usage.total} />
@@ -189,9 +188,9 @@ function ChartUnavailable() {
       textAlign: 'center', padding: 16,
     }}>
       <div style={{ fontSize: 18 }}>⌬</div>
-      <div style={{ fontSize: 'var(--fs-sm)' }}>Usage data not available from current provider logs.</div>
+      <div style={{ fontSize: 'var(--fs-sm)' }}>Data temporarily unavailable.</div>
       <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-faint)' }}>
-        Wire a token-billing endpoint to enable charts.
+        Provider billing data not connected.
       </div>
     </div>
   );

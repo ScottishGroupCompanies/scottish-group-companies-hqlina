@@ -130,8 +130,8 @@ export default function OverviewView({
         <MetricCard label="Needs approval"   value={summary.needsApproval ?? 0} accent={summary.needsApproval > 0 ? 'warn' : 'neutral'} sub="Items waiting on you" />
         <MetricCard label="Blocked"          value={summary.blocked} accent={summary.blocked > 0 ? 'danger' : 'neutral'} sub="Active blockers" />
         <MetricCard label="Failed"           value={summary.failed} accent={summary.failed > 0 ? 'danger' : 'neutral'} sub="Recent failures" />
-        <MetricCard label="Cost today"       value={null} accent="neutral" sub="Usage data unavailable from provider logs" />
-        <MetricCard label="Cost this month"  value={null} accent="neutral" sub="Usage data unavailable from provider logs" />
+        <MetricCard label="Cost today"       value={null} accent="neutral" sub="Provider billing data not connected" />
+        <MetricCard label="Cost this month"  value={null} accent="neutral" sub="Provider billing data not connected" />
       </div>
 
       {/* Featured Visual HQ */}

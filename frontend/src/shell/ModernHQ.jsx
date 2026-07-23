@@ -25,6 +25,14 @@ import { lazy, Suspense } from 'react';
 // Phase H: single canonical AI Headquarters
 const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
 
+// Presentation Safe Mode — routes reachable from navigation. Any other
+// section value (a hidden route opened directly, or an invalid one) is
+// redirected to 'overview' so the app never shows a blank page or crash.
+const PRESENTATION_ROUTES = ['overview', 'agents', 'models', 'automations', 'activity', 'ai-headquarters'];
+function safeSection(s) {
+  return PRESENTATION_ROUTES.includes(s) ? s : 'overview';
+}
+
 export default function ModernHQ() {
   const data = useHQData();
   const {
@@ -33,7 +41,8 @@ export default function ModernHQ() {
     lastPoll, isLoading, refresh, summary,
   } = data;
 
-  const [section, setSection] = useState('overview');
+  const [section, setSectionRaw] = useState('overview');
+  const setSection = (s) => setSectionRaw(safeSection(typeof s === 'function' ? s(section) : s));
   const [companyFilter, setCompanyFilter] = useState(() => loadCompanyFilter());
   const [defaultView, setDefaultView] = useState(loadDefaultView());
   const [selectedAgent, setSelectedAgent] = useState(null);
@@ -106,9 +115,6 @@ export default function ModernHQ() {
             onChange={v => { setCompanyFilter(v); saveCompanyFilter(v); }}
             compact
           />
-          <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-faint)' }}>
-            {filteredAgents.length} of {agents.length} agents
-          </span>
           <div style={{ flex: 1 }} />
           <button type="button" onClick={refresh} style={{ fontSize: 'var(--fs-xs)' }}>
             ↻ Refresh
