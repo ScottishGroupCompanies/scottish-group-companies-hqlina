@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import ModelBadge, { ModelMetricRow } from '../components/ModelBadge.jsx';
 import CostDisplay from '../components/CostDisplay.jsx';
 import EmptyState from '../components/EmptyState.jsx';
+import OpenRouterCostSection from '../components/OpenRouterCostSection.jsx';
 import { fmtNumber } from '../lib/format.js';
 
 /**
@@ -74,6 +75,16 @@ export default function ModelsView({ aiTasks, automation, tasks, agents, usage }
           </div>
         </section>
       )}
+
+      {/* ── Section A: Hermes Model Telemetry ── */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+        <h3 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 16, color: 'var(--text-muted)' }}>
+          A. Hermes Model Telemetry
+        </h3>
+        <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--text-faint)' }}>
+          calls · tokens · cache metrics
+        </span>
+      </div>
 
       {/* Charts row — show real token data from agent.log when available */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--sp-4)' }}>
@@ -165,6 +176,17 @@ export default function ModelsView({ aiTasks, automation, tasks, agents, usage }
         <ModelMetricRow label="Failed" value={failedTasks} />
         <ModelMetricRow label="Success rate" value={successRate != null ? `${successRate}%` : null} />
       </section>
+
+      {/* ── Section B: OpenRouter Actual Cost (Phase J.2 — local dev preview) ── */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
+        <h3 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 16, color: 'var(--text-muted)' }}>
+          B. OpenRouter Actual Cost
+        </h3>
+        <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--text-faint)' }}>
+          actual OpenRouter charges · ledger attribution
+        </span>
+      </div>
+      <OpenRouterCostSection />
     </div>
   );
 }

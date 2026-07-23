@@ -46,6 +46,17 @@ export const Api = {
   tasksByDay:      (days = 14) => safeGet(`/tasks/by-day?days=${days}`),
   usageReal:       (days = 7) => safeGet(`/usage/real?days=${days}`),
   hqSnapshot:      () => safeGet('/hq/snapshot'),
+
+  // Phase J.2 — OpenRouter Cost Intelligence (read-only, dev ledger)
+  openrouterSummary:      () => safeGet('/openrouter/summary'),
+  openrouterByDay:        () => safeGet('/openrouter/usage/by-day'),
+  openrouterByModel:      () => safeGet('/openrouter/usage/by-model'),
+  openrouterByAgent:      () => safeGet('/openrouter/usage/by-agent'),
+  openrouterByPolicy:     () => safeGet('/openrouter/usage/by-policy'),
+  openrouterFallbacks:    () => safeGet('/openrouter/fallback-events'),
+  openrouterFailures:     () => safeGet('/openrouter/failures'),
+  openrouterUnattributed: () => safeGet('/openrouter/unattributed'),
+  openrouterLedger:       (limit = 200) => safeGet(`/openrouter/ledger?limit=${limit}`),
 };
 
 /**

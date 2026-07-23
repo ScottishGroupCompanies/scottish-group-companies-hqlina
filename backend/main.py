@@ -401,6 +401,51 @@ def get_cron_health():
     except Exception as e:
         return {"status": "error", "error": str(e)}
 
+# ── OpenRouter Cost Intelligence (Phase J.2) — read-only, dev ledger only ──
+# All routes below are GET-only, read the append-only OpenRouter usage
+# ledger via openrouter_ledger.py (which enforces mode=ro + an explicit
+# column allow-list), and never expose the ledger's filesystem path, any
+# secret, or prompt/response content. See openrouter_ledger.py for the
+# full security contract.
+import openrouter_ledger as _orl
+
+@app.get("/api/openrouter/summary")
+def openrouter_summary():
+    return _orl.get_summary()
+
+@app.get("/api/openrouter/usage/by-day")
+def openrouter_usage_by_day():
+    return _orl.get_usage_by_day()
+
+@app.get("/api/openrouter/usage/by-model")
+def openrouter_usage_by_model():
+    return _orl.get_usage_by_model()
+
+@app.get("/api/openrouter/usage/by-agent")
+def openrouter_usage_by_agent():
+    return _orl.get_usage_by_agent()
+
+@app.get("/api/openrouter/usage/by-policy")
+def openrouter_usage_by_policy():
+    return _orl.get_usage_by_policy()
+
+@app.get("/api/openrouter/fallback-events")
+def openrouter_fallback_events():
+    return _orl.get_fallback_events()
+
+@app.get("/api/openrouter/failures")
+def openrouter_failures():
+    return _orl.get_failures()
+
+@app.get("/api/openrouter/unattributed")
+def openrouter_unattributed():
+    return _orl.get_unattributed()
+
+@app.get("/api/openrouter/ledger")
+def openrouter_ledger(limit: int = 200):
+    return _orl.get_ledger_rows(limit=limit)
+
+
 @app.get("/api/office")
 def get_office():
     meta = load_meta()
