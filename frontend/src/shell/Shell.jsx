@@ -27,8 +27,8 @@ const SECTIONS = PRESENTATION_MODE
   : ALL_SECTIONS;
 
 // Specialized teams — rendered as a collapsible group below main nav.
-// Hidden entirely in Presentation Safe Mode.
-const TEAMS = PRESENTATION_MODE ? [] : [
+// Restored to presentation navigation (SSG Blog Team, PFW Content Team).
+const TEAMS = [
   { id: 'ssg-pipeline', label: 'SSG Blog Team',      icon: '✦', dotColor: '#3b82f6' },
   { id: 'pfw-pipeline', label: 'PFW Content Team',   icon: '✦', dotColor: '#7c3aed' },
 ];

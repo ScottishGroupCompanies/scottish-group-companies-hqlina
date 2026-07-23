@@ -28,7 +28,7 @@ const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
 // Presentation Safe Mode — routes reachable from navigation. Any other
 // section value (a hidden route opened directly, or an invalid one) is
 // redirected to 'overview' so the app never shows a blank page or crash.
-const PRESENTATION_ROUTES = ['overview', 'agents', 'models', 'automations', 'activity', 'ai-headquarters'];
+const PRESENTATION_ROUTES = ['overview', 'agents', 'models', 'automations', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters'];
 function safeSection(s) {
   return PRESENTATION_ROUTES.includes(s) ? s : 'overview';
 }
