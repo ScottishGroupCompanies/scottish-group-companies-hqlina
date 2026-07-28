@@ -258,7 +258,29 @@ export class LiveHQDataSource {
         // Phase G.4: explicit separated counters (active_primary_agents, nested_team_workers)
         this._fetch('/hq/counters',  sig).catch(() => null),
       ]);
-      return buildViewModel('live', 'live', new Date().toISOString(), {
+      
+      // Connection status based on data freshness
+      let connStatus = 'live';
+      let dataAge = null;
+      
+      if (snapshot?.as_of) {
+        const asOf = new Date(snapshot.as_of);
+        const now = new Date();
+        const ageMinutes = (now - asOf) / 1000 / 60;
+        dataAge = ageMinutes;
+        
+        // Stale if > 2 hours old (crons run multiple times per day)
+        if (ageMinutes > 120) {
+          connStatus = 'stale';
+        }
+      } else if (snapshot?.data_source === 'static-fallback') {
+        connStatus = 'connected';  // Static mode but available
+      }
+      
+      const mode = snapshot?.data_source === 'live-kv' ? 'live' : 'static';
+      const lastUpdated = snapshot?.as_of || new Date().toISOString();
+      
+      return buildViewModel(mode, connStatus, lastUpdated, {
         snapshot, teams, approvalData, activityData,
         workflows: workflowData?.workflows || [],
         countersData,
