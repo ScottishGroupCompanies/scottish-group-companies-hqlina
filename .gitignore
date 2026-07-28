@@ -14,5 +14,11 @@ venv/
 # Env files
 .env
 .env.*
+
+# Except production config (no secrets, safe to commit)
+!frontend/.env.production
+!.env.production
+
 # Sim asset raw source files (large, regenerable from Higgsfield)
 frontend/public/sim-assets/characters/**/*-raw.png
+.vercel
