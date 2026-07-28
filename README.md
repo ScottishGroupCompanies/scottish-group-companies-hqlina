@@ -2,6 +2,14 @@
 
 Live operations dashboard for Scottish Group Companies AI agents, workflows, and automation.
 
+**Live URL**: https://scottish-group-companies-hq.vercel.app
+
+## Status
+
+✅ **Production deployment active**  
+✅ **GitHub auto-deploy configured**  
+✅ **Serverless architecture** (Vercel Functions + Static Frontend)
+
 ## Architecture
 
 - **Frontend**: Vite + React (deployed from `frontend/`)
