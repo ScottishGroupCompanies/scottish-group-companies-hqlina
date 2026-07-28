@@ -25,8 +25,8 @@ def authenticate(auth_header: str) -> bool:
 
 def get_kv():
     """Get KV connection details."""
-    url = os.environ.get("KV_REST_API_URL", "")
-    token = os.environ.get("KV_REST_API_TOKEN", "")
+    url = os.environ.get("UPSTASH_REDIS_REST_KV_REST_API_URL", "") or os.environ.get("KV_REST_API_URL", "")
+    token = os.environ.get("UPSTASH_REDIS_REST_KV_REST_API_TOKEN", "") or os.environ.get("KV_REST_API_TOKEN", "")
     if not url or not token:
         return None, None
     return url, token

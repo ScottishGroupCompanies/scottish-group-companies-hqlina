@@ -82,8 +82,8 @@ class handler(BaseHTTPRequestHandler):
             return
         
         # Store in Vercel KV
-        kv_url = os.environ.get('KV_REST_API_URL', '')
-        kv_token = os.environ.get('KV_REST_API_TOKEN', '')
+        kv_url = os.environ.get('UPSTASH_REDIS_REST_KV_REST_API_URL', '') or os.environ.get('KV_REST_API_URL', '')
+        kv_token = os.environ.get('UPSTASH_REDIS_REST_KV_REST_API_TOKEN', '') or os.environ.get('KV_REST_API_TOKEN', '')
         
         if not kv_url or not kv_token:
             # KV not configured — return success but warn

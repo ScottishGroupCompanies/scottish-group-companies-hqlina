@@ -15,8 +15,8 @@ from _pfwks_config import PFW_CONFIG
 
 def get_from_kv():
     """Fetch latest snapshot from Vercel KV."""
-    kv_url = os.environ.get('KV_REST_API_URL', '')
-    kv_token = os.environ.get('KV_REST_API_READ_ONLY_TOKEN', '') or os.environ.get('KV_REST_API_TOKEN', '')
+    kv_url = os.environ.get('UPSTASH_REDIS_REST_KV_REST_API_URL', '') or os.environ.get('KV_REST_API_URL', '')
+    kv_token = os.environ.get('UPSTASH_REDIS_REST_KV_REST_API_READ_ONLY_TOKEN', '') or os.environ.get('UPSTASH_REDIS_REST_KV_REST_API_TOKEN', '') or os.environ.get('KV_REST_API_TOKEN', '')
     
     if not kv_url or not kv_token:
         return None
