@@ -35,7 +35,11 @@ def get_from_kv():
         with urllib.request.urlopen(req, timeout=3) as response:
             data = json.loads(response.read().decode('utf-8'))
             # KV returns {"result": <value>} or null
-            return data.get('result') if data else None
+            result = data.get('result') if data else None
+            # If result is a string, parse it as JSON
+            if result and isinstance(result, str):
+                result = json.loads(result)
+            return result
     except:
         return None
 
