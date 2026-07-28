@@ -41,64 +41,78 @@ def get_from_kv():
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200)
-        self.send_header('Content-type', 'application/json')
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.end_headers()
-        
-        # Try KV first
-        live_snapshot = get_from_kv()
-        
-        if live_snapshot:
-            # Use live data from KV
-            response = {
-                "summary": live_snapshot.get("summary", {}),
-                "agents": live_snapshot.get("agents", []),
-                "tasks": live_snapshot.get("tasks", []),
-                "cron_jobs": live_snapshot.get("cron_jobs", []),
-                "outputs": live_snapshot.get("outputs", {}),
-                "data_source": "live-kv",
-                "as_of": live_snapshot.get("timestamp"),
-                "timezone": live_snapshot.get("timezone", "America/Denver")
-            }
-        else:
-            # Fallback to static config
-            cron_jobs = []
-            for cron in PFW_CONFIG.get("cron_jobs", []):
-                cron_jobs.append({
-                    "id": cron["id"],
-                    "name": cron["name"],
-                    "schedule": cron["schedule"],
-                    "enabled": cron.get("enabled", True),
-                    "next_run": None,
-                    "model": cron.get("model", "N/A")
-                })
+        try:
+            # Try KV first
+            live_snapshot = get_from_kv()
             
-            response = {
-                "summary": {
-                    "primary_agents": 1,
-                    "active_primary_agents": 0,
-                    "pipeline_workers": len(PFW_CONFIG["workers"]),
-                    "working": 0,
-                    "needsApproval": 0,
-                    "blocked": 0,
-                    "failed": 0,
-                    "completedToday": 0
-                },
-                "agents": [{
-                    "profile_id": "pfw-content-team",
-                    "display_name": "PFW Content & Publishing",
-                    "current_status": "IDLE",
-                    "color": "#ec4899",
-                    "_is_primary": True
-                }],
-                "tasks": [],
-                "cron_jobs": cron_jobs,
-                "outputs": {},
-                "data_source": "static-fallback",
-                "as_of": None,
-                "timezone": "America/Denver"
+            if live_snapshot:
+                # Use live data from KV
+                response = {
+                    "summary": live_snapshot.get("summary", {}),
+                    "agents": live_snapshot.get("agents", []),
+                    "tasks": live_snapshot.get("tasks", []),
+                    "cron_jobs": live_snapshot.get("cron_jobs", []),
+                    "outputs": live_snapshot.get("outputs", {}),
+                    "recent_ledger": live_snapshot.get("recent_ledger", []),
+                    "data_source": "live-kv",
+                    "as_of": live_snapshot.get("timestamp"),
+                    "timezone": live_snapshot.get("timezone", "America/Denver")
+                }
+            else:
+                # Fallback to static config
+                cron_jobs = []
+                for cron in PFW_CONFIG.get("cron_jobs", []):
+                    cron_jobs.append({
+                        "id": cron["id"],
+                        "name": cron["name"],
+                        "schedule": cron["schedule"],
+                        "enabled": cron.get("enabled", True),
+                        "next_run": None,
+                        "model": cron.get("model", "N/A")
+                    })
+                
+                response = {
+                    "summary": {
+                        "primary_agents": 1,
+                        "active_primary_agents": 0,
+                        "pipeline_workers": len(PFW_CONFIG["workers"]),
+                        "working": 0,
+                        "needsApproval": 0,
+                        "blocked": 0,
+                        "failed": 0,
+                        "completedToday": 0
+                    },
+                    "agents": [{
+                        "profile_id": "pfw-content-team",
+                        "display_name": "PFW Content & Publishing",
+                        "current_status": "IDLE",
+                        "color": "#ec4899",
+                        "_is_primary": True
+                    }],
+                    "tasks": [],
+                    "cron_jobs": cron_jobs,
+                    "outputs": {},
+                    "data_source": "static-fallback",
+                    "as_of": None,
+                    "timezone": "America/Denver"
+                }
+            
+            self.send_response(200)
+            self.send_header('Content-type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps(response, indent=2).encode())
+            
+        except Exception as e:
+            # Error handling - return error response
+            self.send_response(500)
+            self.send_header('Content-type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            error_response = {
+                "error": "Internal server error",
+                "detail": str(e),
+                "data_source": "error"
             }
-        
-        self.wfile.write(json.dumps(response, indent=2).encode())
+            self.wfile.write(json.dumps(error_response).encode())
         return
