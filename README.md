@@ -7,7 +7,7 @@ Live operations dashboard for Scottish Group Companies AI agents, workflows, and
 ## Status
 
 ✅ **Production deployment active**  
-✅ **GitHub auto-deploy configured** (reconnected 2026-07-28 14:14 MT)  
+✅ **GitHub auto-deploy configured** (email verified 2026-07-28 14:18 MT)  
 ✅ **Serverless architecture** (Vercel Functions + Static Frontend)
 
 ## Architecture
