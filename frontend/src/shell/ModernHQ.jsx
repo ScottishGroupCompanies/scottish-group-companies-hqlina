@@ -21,6 +21,7 @@ import SettingsView, { loadDefaultView } from '../views/SettingsView.jsx';
 import CompanyFilter from '../components/CompanyFilter.jsx';
 import SSGPipelineTeamView from '../views/SSGPipelineTeamView.jsx';
 import PFWTeamView from '../views/PFWTeamView.jsx';
+import AgentControlView from '../views/AgentControlView.jsx';
 import { lazy, Suspense } from 'react';
 // Phase H: single canonical AI Headquarters
 const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
@@ -28,7 +29,7 @@ const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
 // Presentation Safe Mode — routes reachable from navigation. Any other
 // section value (a hidden route opened directly, or an invalid one) is
 // redirected to 'overview' so the app never shows a blank page or crash.
-const PRESENTATION_ROUTES = ['overview', 'agents', 'models', 'automations', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters'];
+const PRESENTATION_ROUTES = ['overview', 'agents', 'models', 'automations', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters', 'agent-control'];
 function safeSection(s) {
   return PRESENTATION_ROUTES.includes(s) ? s : 'overview';
 }
@@ -201,6 +202,9 @@ export default function ModernHQ() {
           )}
           {section === 'pfw-pipeline' && (
             <PFWTeamView />
+          )}
+          {section === 'agent-control' && (
+            <AgentControlView />
           )}
         </div>
       </main>

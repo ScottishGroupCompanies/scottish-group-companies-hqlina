@@ -9,18 +9,19 @@ import ConnectionStatus from '../components/ConnectionStatus.jsx';
 export const PRESENTATION_MODE = true;
 
 const ALL_SECTIONS = [
-  { id: 'overview',    label: 'Overview',    icon: '◉' },
-  { id: 'agents',      label: 'Agents',      icon: '◇' },
-  { id: 'tasks',       label: 'Tasks',       icon: '☷' },
-  { id: 'approvals',   label: 'Approvals',   icon: '?' },
-  { id: 'models',      label: 'Models & Usage', icon: '⌬' },
-  { id: 'automations', label: 'Automations', icon: '⌚' },
-  { id: 'reports',     label: 'Reports',     icon: '◧' },
-  { id: 'activity',    label: 'Activity',    icon: '⌁' },
-  { id: 'settings',    label: 'Settings',    icon: '⚙' },
+  { id: 'overview',       label: 'Overview',        icon: '◉' },
+  { id: 'agents',         label: 'Agents',          icon: '◇' },
+  { id: 'agent-control',  label: 'Agent Control',   icon: '⚡' },
+  { id: 'tasks',          label: 'Tasks',           icon: '☷' },
+  { id: 'approvals',      label: 'Approvals',       icon: '?' },
+  { id: 'models',         label: 'Models & Usage',  icon: '⌬' },
+  { id: 'automations',    label: 'Automations',     icon: '⌚' },
+  { id: 'reports',        label: 'Reports',         icon: '◧' },
+  { id: 'activity',       label: 'Activity',        icon: '⌁' },
+  { id: 'settings',       label: 'Settings',        icon: '⚙' },
 ];
 
-const PRESENTATION_SECTION_IDS = ['overview', 'agents', 'models', 'automations', 'activity'];
+const PRESENTATION_SECTION_IDS = ['overview', 'agents', 'agent-control', 'models', 'automations', 'activity'];
 
 const SECTIONS = PRESENTATION_MODE
   ? ALL_SECTIONS.filter(s => PRESENTATION_SECTION_IDS.includes(s.id))
