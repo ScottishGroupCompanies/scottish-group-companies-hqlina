@@ -11,14 +11,40 @@ venv/
 .DS_Store
 *.swp
 
-# Env files
+# Env files (all except explicitly allowed production config)
 .env
 .env.*
+*.env.local
+*.env.*.local
 
 # Except production config (no secrets, safe to commit)
 !frontend/.env.production
 !.env.production
 
+# Vercel
+.vercel
+.vercel/
+
+# Logs
+*.log
+logs/
+.runtime/
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Secrets & credentials
+*secret*
+*token*
+*password*
+*.pem
+*.key
+id_rsa*
+
+# Hermes data (never commit)
+.hermes/
+
 # Sim asset raw source files (large, regenerable from Higgsfield)
 frontend/public/sim-assets/characters/**/*-raw.png
-.vercel
