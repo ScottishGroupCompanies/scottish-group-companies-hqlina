@@ -51,9 +51,22 @@ class handler(BaseHTTPRequestHandler):
             
             if live_snapshot:
                 # Use live data from KV
+                # Map agents to frontend format (profile_id, current_status, etc.)
+                agents = []
+                for agent in live_snapshot.get("agents", []):
+                    agents.append({
+                        "profile_id": agent.get("id"),
+                        "display_name": agent.get("name"),
+                        "current_status": agent.get("status", "IDLE").upper(),
+                        "team": agent.get("team"),
+                        "schedule": agent.get("schedule"),
+                        "_is_primary": True,  # All automation agents are primary
+                        "color": "#ec4899" if "pfw" in agent.get("id", "") else "#8b5cf6"
+                    })
+                
                 response = {
                     "summary": live_snapshot.get("summary", {}),
-                    "agents": live_snapshot.get("agents", []),
+                    "agents": agents,
                     "tasks": live_snapshot.get("tasks", []),
                     "cron_jobs": live_snapshot.get("cron_jobs", []),
                     "outputs": live_snapshot.get("outputs", {}),
