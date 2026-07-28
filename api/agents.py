@@ -19,25 +19,27 @@ class handler(BaseHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Origin', '*')
         self.end_headers()
         
-        # Build agents from PFW_CONFIG
-        agents = {}
+        # Build agents from PFW_CONFIG as array
+        agents_list = []
         
         for worker in PFW_CONFIG["workers"]:
-            agents[worker["id"]] = {
+            agents_list.append({
+                "profile_id": worker["id"],
                 "display_name": worker["display_name"],
                 "role": worker["display_name"],
                 "brand": "Picture Framing Workshop",
                 "division": None,
                 "color": worker["color"],
-                "status": worker.get("status_override", "scheduled"),
+                "current_status": worker.get("status_override", "IDLE").upper(),
                 "current_task_title": worker["responsibility"],
                 "provider": "openrouter" if "OpenRouter" in worker["model"] else "higgsfield",
-                "model": worker["model"]
-            }
+                "model": worker["model"],
+                "_is_primary": False
+            })
         
         response = {
-            "agents": agents,
-            "total": len(agents),
+            "agents": agents_list,
+            "total": len(agents_list),
             "data_source": "static-configuration"
         }
         
