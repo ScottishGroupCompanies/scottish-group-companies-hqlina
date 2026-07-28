@@ -148,8 +148,11 @@ PFW_SOCIAL_AGENTS = {
         "division": None,
         "color": "#9333ea",
         "avatar_slug": "seo",
-        "description": "Writes SEO-optimized blog posts for pictureframingworkshop.com using the picture-framing-daily-blog skill",
+        "description": "Writes SEO-optimized blog posts for pictureframingworkshop.com using OpenRouter (qwen/qwen3-32b primary, fallback chain configured)",
         "managed_by": "cron f68f645d1c88",
+        "provider": "openrouter",
+        "model": "qwen/qwen3-32b",
+        "fallback_chain": ["nvidia/nemotron-3-super-120b-a12b", "minimax/minimax-01"],
     },
     "pfwks-hero-generator": {
         "display_name": "PFW Hero Image Generator",
@@ -158,8 +161,11 @@ PFW_SOCIAL_AGENTS = {
         "division": None,
         "color": "#ec4899",
         "avatar_slug": "image",
-        "description": "Generates 16:9 hero images for blog posts and 1:1 images for social media using Higgsfield nano_banana_2",
+        "description": "Generates 16:9 hero images for blog posts using Higgsfield Nano Banana Pro (nano_banana_2)",
         "managed_by": "cron f68f645d1c88",
+        "provider": "higgsfield",
+        "model": "nano_banana_2",
+        "model_display": "Nano Banana Pro",
     },
     "pfwks-fb-poster": {
         "display_name": "PFW Facebook Poster",
@@ -168,8 +174,11 @@ PFW_SOCIAL_AGENTS = {
         "division": None,
         "color": "#1877f2",
         "avatar_slug": "facebook",
-        "description": "Posts daily content to Picture Framing Workshop Facebook Page via Meta Graph API",
+        "description": "Posts daily content to Picture Framing Workshop Facebook Page via Meta Graph API. Text via OpenRouter (qwen/qwen3-32b).",
         "managed_by": "cron 3884b327dbcc",
+        "provider": "openrouter",
+        "model": "qwen/qwen3-32b",
+        "publishing_platform": "facebook",
     },
     "pfwks-ig-poster": {
         "display_name": "PFW Instagram Poster",
@@ -178,8 +187,11 @@ PFW_SOCIAL_AGENTS = {
         "division": None,
         "color": "#e1306c",
         "avatar_slug": "instagram",
-        "description": "Posts daily content to @pictureframingworkshop on Instagram via Meta Graph API",
+        "description": "Posts daily content to @pictureframingworkshop on Instagram via Meta Graph API. Text via OpenRouter (qwen/qwen3-32b).",
         "managed_by": "cron 3884b327dbcc",
+        "provider": "openrouter",
+        "model": "qwen/qwen3-32b",
+        "publishing_platform": "instagram",
     },
     "pfwks-pin-poster": {
         "display_name": "PFW Pinterest Poster",
@@ -198,8 +210,11 @@ PFW_SOCIAL_AGENTS = {
         "division": None,
         "color": "#8b5cf6",
         "avatar_slug": "video",
-        "description": "Produces 2x/week vertical 9:16 videos (Tue+Fri) for Facebook Reels, IG Reels, TikTok. Uses Veo 3.1 for real animated clips + Sonilo music + Mirelo voice + ffmpeg assembly. Auto-rotates format, topic, and music mood to avoid repeats.",
+        "description": "Produces 2x/week vertical 9:16 videos (Tue+Fri) for Facebook Reels, IG Reels, TikTok. Script via OpenRouter (qwen/qwen3-32b). Video generation via third-party API.",
         "managed_by": "cron 2fbb55434439",
+        "provider": "openrouter",
+        "model": "qwen/qwen3-32b",
+        "video_provider": "external_api",
     },
 }
 STATUS_MAP = {
@@ -524,6 +539,140 @@ def models_ledger(limit: int = 200, business_unit: str = "", team_id: str = "",
                    date_from: str = "", date_to: str = ""):
     return _orl.get_ledger_rows(limit=limit,
                                  **_parse_filters(business_unit, team_id, agent_id, policy_id, date_from, date_to))
+
+# ── PFW Blog Cost & Output Tracking ──────────────────────────────────────
+
+@app.get("/api/pfwks/blog/summary")
+def pfwks_blog_summary(days: int = 30):
+    """
+    PFW blog automation cost & output summary for the last N days.
+    Reads from existing artifacts (content calendar + drafts + usage ledger).
+    NEVER modifies the working pipeline.
+    """
+    try:
+        from pfwks_blog_tracker import PFWBlogTracker
+        tracker = PFWBlogTracker()
+        report = tracker.get_last_30_days_report()
+        return {
+            "available": True,
+            "period_days": days,
+            "period_start": report["period_start"],
+            "period_end": report["period_end"],
+            "generated_at": report["generated_at"],
+            
+            # Output
+            "total_blogs": report["total_blogs_created"],
+            "published": report["blogs_published"],
+            "failed": report["blogs_failed"],
+            
+            # Text cost (Actual from OpenRouter ledger)
+            "openrouter_cost_usd": report["total_openrouter_cost_usd"],
+            "avg_cost_per_blog": report["avg_openrouter_cost_per_blog"],
+            "openrouter_records_available": report["openrouter_records_available"],
+            "openrouter_records_missing": report["openrouter_records_missing"],
+            
+            # Image cost (Derived estimates)
+            "higgsfield_credits": report["total_higgsfield_credits"],
+            "higgsfield_records_available": report["higgsfield_records_available"],
+            "higgsfield_records_missing": report["higgsfield_records_missing"],
+            
+            # Tokens (Actual)
+            "input_tokens": report["total_input_tokens"],
+            "output_tokens": report["total_output_tokens"],
+            "total_tokens": report["total_tokens"],
+            
+            # Model breakdown
+            "model_usage": report["model_usage"],
+            
+            # Detailed articles (for table)
+            "articles": report["articles"],
+        }
+    except Exception as e:
+        return {
+            "available": False,
+            "error": str(e),
+            "reason": "PFW blog tracker failed"
+        }
+
+@app.get("/api/pfwks/blog/today")
+def pfwks_blog_today():
+    """Today's blog run status (if any)."""
+    try:
+        from pfwks_blog_tracker import PFWBlogTracker
+        tracker = PFWBlogTracker()
+        articles = tracker._parse_calendar()
+        
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        today_str = datetime.now(ZoneInfo("America/Denver")).strftime("%Y-%m-%d")
+        
+        today_articles = [a for a in articles if a['date'] == today_str]
+        
+        if not today_articles:
+            return {
+                "available": True,
+                "today": today_str,
+                "status": "no_run",
+                "article": None
+            }
+        
+        article = today_articles[0]
+        details = tracker.get_blog_run_details(article['date'], article['slug'])
+        details['title'] = article['title']
+        details['url'] = article['url']
+        details['status'] = article['status']
+        
+        return {
+            "available": True,
+            "today": today_str,
+            "status": "published" if details['status'] == 'published' else "draft",
+            "article": details
+        }
+    except Exception as e:
+        return {
+            "available": False,
+            "error": str(e)
+        }
+
+@app.get("/api/pfwks/blog/monthly-projection")
+def pfwks_blog_monthly_projection():
+    """Monthly cost projection based on last 30 days."""
+    try:
+        from pfwks_blog_tracker import PFWBlogTracker
+        tracker = PFWBlogTracker()
+        report = tracker.get_last_30_days_report()
+        
+        # Calculate daily averages
+        days_active = report["total_blogs_created"]  # Each blog = 1 day
+        if days_active == 0:
+            return {"available": True, "projection": 0, "basis": "No data"}
+        
+        avg_cost_per_blog = report["avg_openrouter_cost_per_blog"]
+        avg_credits_per_blog = (
+            report["total_higgsfield_credits"] / days_active
+            if days_active > 0 else 0
+        )
+        
+        # Project to 30 days (1 blog/day)
+        monthly_blogs = 30
+        monthly_openrouter_cost = avg_cost_per_blog * monthly_blogs
+        monthly_higgsfield_credits = avg_credits_per_blog * monthly_blogs
+        
+        return {
+            "available": True,
+            "period": "30 days",
+            "blogs_per_month": monthly_blogs,
+            "openrouter_cost_usd": round(monthly_openrouter_cost, 4),
+            "higgsfield_credits": round(monthly_higgsfield_credits, 1),
+            "basis": f"Based on {days_active} recent runs",
+            "openrouter_data_available": report["openrouter_records_available"] > 0,
+            "higgsfield_data_available": report["higgsfield_records_available"] > 0,
+        }
+    except Exception as e:
+        return {
+            "available": False,
+            "error": str(e)
+        }
 
 
 @app.get("/api/office")
