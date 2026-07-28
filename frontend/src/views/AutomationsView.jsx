@@ -695,9 +695,9 @@ export default function AutomationsView() {
     const load = async () => {
       const [h, out, td, ch, all] = await Promise.all([
         Api.automationsAll ? Api.automationsAll() : Promise.resolve(null),
-        fetch('/api/outputs/latest').then(r => r.json()).catch(() => null),
-        fetch('/api/today').then(r => r.json()).catch(() => null),
-        fetch('/api/automations/v2/health').then(r => r.json()).catch(() => null),
+        apiFetchJSON('/outputs/latest').then(r => r.json()).catch(() => null),
+        apiFetchJSON('/today').then(r => r.json()).catch(() => null),
+        apiFetchJSON('/automations/v2/health').then(r => r.json()).catch(() => null),
         Api.automations ? Api.automations() : Promise.resolve(null),
       ]);
       if (!alive) return;

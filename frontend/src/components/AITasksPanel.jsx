@@ -39,7 +39,7 @@ export function AITasksPanel() {
 
   useEffect(() => {
     let cancelled = false;
-    const fetchData = () => fetch('/api/ai-tasks')
+    const fetchData = () => apiFetchJSON('/ai-tasks')
       .then(r => r.ok ? r.json() : Promise.reject(r.statusText))
       .then(d => { if (!cancelled) { setData(d); setError(null); }})
       .catch(e => { if (!cancelled) setError(String(e)); });

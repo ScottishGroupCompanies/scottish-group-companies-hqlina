@@ -24,7 +24,7 @@ export function AutomationsPanel() {
 
   useEffect(() => {
     let cancelled = false;
-    const fetchData = () => fetch('/api/automations/all')
+    const fetchData = () => apiFetchJSON('/automations/all')
       .then(r => r.ok ? r.json() : Promise.reject(r.statusText))
       .then(d => { if (!cancelled) { setData(d); setError(null); }})
       .catch(e => { if (!cancelled) setError(String(e)); });

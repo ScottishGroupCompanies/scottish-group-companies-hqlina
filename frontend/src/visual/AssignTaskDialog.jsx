@@ -92,7 +92,7 @@ export default function AssignTaskDialog({
         related_urls: (form.related_urls || '')
           .split(/[\n,]+/).map(s => s.trim()).filter(Boolean),
       };
-      const res = await fetch('/api/tasks', {
+      const res = await apiFetchJSON('/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

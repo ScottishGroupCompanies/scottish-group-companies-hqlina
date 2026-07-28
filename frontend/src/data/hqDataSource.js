@@ -30,11 +30,7 @@
  */
 
 import { taskToDept } from './taskDeptMap.js';
-
-// ── API base resolution ─────────────────────────────────────────────────────
-// Empty → same-origin (dev: vite proxy; prod: must be configured)
-const CONFIGURED_BASE = import.meta.env.VITE_API_BASE_URL || '';
-export const API_BASE = CONFIGURED_BASE.replace(/\/$/, '');
+import { API_BASE, apiFetch } from '../utils/api.js';
 
 // Strip raw filesystem paths from any string value before exposing to frontend
 function sanitize(val) {
@@ -243,7 +239,7 @@ export class LiveHQDataSource {
   }
 
   _fetch(path, signal) {
-    return fetch(`${API_BASE}${path}`, { signal })
+    return apiFetch(path, { signal })
       .then(r => { if (!r.ok) throw new Error(`${r.status} ${r.url}`); return r.json(); });
   }
 
@@ -254,13 +250,13 @@ export class LiveHQDataSource {
 
     try {
       const [snapshot, teams, approvalData, activityData, workflowData, countersData] = await Promise.all([
-        this._fetch('/api/hq/snapshot',  sig),
-        this._fetch('/api/teams',        sig),
-        this._fetch('/api/approvals',    sig),
-        this._fetch('/api/activity?limit=20', sig),
-        this._fetch('/api/ssg-blog-pipeline/workflows', sig).catch(() => ({ workflows: [] })),
+        this._fetch('/hq/snapshot',  sig),
+        this._fetch('/teams',        sig),
+        this._fetch('/approvals',    sig),
+        this._fetch('/activity?limit=20', sig),
+        this._fetch('/ssg-blog-pipeline/workflows', sig).catch(() => ({ workflows: [] })),
         // Phase G.4: explicit separated counters (active_primary_agents, nested_team_workers)
-        this._fetch('/api/hq/counters',  sig).catch(() => null),
+        this._fetch('/hq/counters',  sig).catch(() => null),
       ]);
       return buildViewModel('live', 'live', new Date().toISOString(), {
         snapshot, teams, approvalData, activityData,

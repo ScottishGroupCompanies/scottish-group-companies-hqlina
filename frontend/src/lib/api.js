@@ -2,18 +2,13 @@
  * Thin fetch wrapper for the canonical FastAPI backend.
  * All routes are GET (read-only); POST actions are no-ops until a real endpoint exists.
  *
- * BASE resolution:
- *   - VITE_API_BASE_URL set (e.g. Quick Tunnel) → use that + /api
- *   - empty / unset → same-origin /api (local dev with Vite proxy)
+ * Uses centralized API_BASE from utils/api.js
  */
 
-const _VITE_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
-const BASE = _VITE_BASE ? `${_VITE_BASE}/api` : '/api';
+import { API_BASE, apiFetch, apiFetchJSON } from '../utils/api.js';
 
 async function get(path, opts = {}) {
-  const res = await fetch(`${BASE}${path}`, { signal: opts.signal });
-  if (!res.ok) throw new Error(`HTTP ${res.status} on ${path}`);
-  return res.json();
+  return apiFetchJSON(path, { signal: opts.signal });
 }
 
 /** Safe variant that returns null on failure (used by polling hook). */
@@ -66,7 +61,7 @@ export const Api = {
  */
 export async function performAgentAction(agentId, action, payload) {
   try {
-    const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/${encodeURIComponent(action)}`, {
+    const res = await apiFetch(`/agents/${encodeURIComponent(agentId)}/${encodeURIComponent(action)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload || {}),
@@ -83,7 +78,7 @@ export async function performAgentAction(agentId, action, payload) {
 
 export async function createTask(payload) {
   try {
-    const res = await fetch('/api/tasks', {
+    const res = await apiFetch('/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -100,7 +95,7 @@ export async function createTask(payload) {
 
 export async function getOutputsForTask(taskId) {
   try {
-    const res = await fetch(`/api/outputs/by-task/${encodeURIComponent(taskId)}`);
+    const res = await apiFetch(`/outputs/by-task/${encodeURIComponent(taskId)}`);
     if (!res.ok) return { outputs: [], task: null };
     return await res.json();
   } catch (e) {
