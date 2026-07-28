@@ -4,14 +4,17 @@ Returns PFW blog automation summary (static snapshot).
 """
 from http.server import BaseHTTPRequestHandler
 import json
-import sys
-from pathlib import Path
 
-# Add api directory to path for imports
-api_dir = Path(__file__).parent.parent
-sys.path.insert(0, str(api_dir))
-
-from _pfwks_config import PFW_CONFIG
+# Inline config to avoid import issues in Vercel serverless
+PFW_CONFIG = {
+    "model_text": "OpenRouter · Qwen3-32B",
+    "model_image": "Higgsfield · Nano Banana Pro",
+    "site_url": "https://pictureframingworkshop.com",
+    "crons": [
+        {"enabled": True}, {"enabled": True}, {"enabled": True}, 
+        {"enabled": True}, {"enabled": True}
+    ]
+}
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -29,7 +32,8 @@ class handler(BaseHTTPRequestHandler):
             "model_text": PFW_CONFIG["model_text"],
             "model_image": PFW_CONFIG["model_image"],
             "site_url": PFW_CONFIG["site_url"],
-            "note": "Static configuration snapshot. Live metrics require cloud storage."
+            "note": "Static configuration snapshot. Live metrics require cloud storage.",
+            "data_source": "static-inline"
         }
         
         self.wfile.write(json.dumps(summary, indent=2).encode())
