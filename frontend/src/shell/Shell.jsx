@@ -9,6 +9,7 @@ import ConnectionStatus from '../components/ConnectionStatus.jsx';
 export const PRESENTATION_MODE = true;
 
 const ALL_SECTIONS = [
+  { id: 'command-center', label: 'Command Center',  icon: '⌘' },
   { id: 'overview',       label: 'Overview',        icon: '◉' },
   { id: 'agents',         label: 'Agents',          icon: '◇' },
   { id: 'agent-control',  label: 'Agent Control',   icon: '⚡' },
@@ -21,7 +22,7 @@ const ALL_SECTIONS = [
   { id: 'settings',       label: 'Settings',        icon: '⚙' },
 ];
 
-const PRESENTATION_SECTION_IDS = ['overview', 'agents', 'agent-control', 'models', 'automations', 'activity'];
+const PRESENTATION_SECTION_IDS = ['command-center', 'overview', 'agents', 'agent-control', 'models', 'automations', 'activity'];
 
 const SECTIONS = PRESENTATION_MODE
   ? ALL_SECTIONS.filter(s => PRESENTATION_SECTION_IDS.includes(s.id))

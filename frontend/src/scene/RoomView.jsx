@@ -193,17 +193,17 @@ function TaskPanel({ room, activeAgents, tasks, roomState, elapsed }) {
 /* ── Main RoomView export ────────────────────────────────────────────── */
 export default function RoomView({ roomId, roomState, activeAgents = [], tasks = [], onBack }) {
   const room = ROOMS[roomId];
-  if (!room) return null;
-
-  const stateInfo = room.states[roomState] || room.states.idle;
   const [elapsed, setElapsed] = useState(0);
 
-  // Elapsed timer when working
+  const stateInfo = room?.states[roomState] || room?.states.idle;
+
   useEffect(() => {
-    if (roomState !== 'working') { setElapsed(0); return; }
+    if (roomState !== 'working') { setElapsed(0); return undefined; }
     const id = setInterval(() => setElapsed(s => s + 1), 1000);
     return () => clearInterval(id);
   }, [roomState]);
+
+  if (!room) return null;
 
   return (
     <div style={{ display: 'flex', height: '100%', overflow: 'hidden' }}>

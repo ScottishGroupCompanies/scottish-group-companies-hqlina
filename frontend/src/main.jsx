@@ -5,6 +5,7 @@ import SafeBoundary from './shell/SafeBoundary.jsx';
 import './styles/tokens.css';
 import './styles/app.css';
 import './visual/visual.css';
+import './styles/command-center.css';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

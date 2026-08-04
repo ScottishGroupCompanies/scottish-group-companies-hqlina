@@ -1,22 +1,22 @@
 /* Design tokens — light, glass, premium SaaS feel */
 :root {
   /* Surfaces */
-  --bg:               #f5f7fb;
-  --bg-elevated:      #ffffff;
-  --bg-panel:         rgba(255, 255, 255, 0.72);
-  --bg-panel-solid:   #ffffff;
-  --bg-subtle:        #f0f3f9;
-  --bg-hover:         #eef2f9;
+  --bg:               #f5f1ec;
+  --bg-elevated:      #fffdf9;
+  --bg-panel:         rgba(255, 253, 249, 0.82);
+  --bg-panel-solid:   #fffdf9;
+  --bg-subtle:        #eee8df;
+  --bg-hover:         #e9e1d6;
 
   /* Text */
-  --text:             #0f172a;
-  --text-muted:       #64748b;
-  --text-faint:       #94a3b8;
+  --text:             #173247;
+  --text-muted:       #65727a;
+  --text-faint:       #9a9b96;
   --text-on-accent:   #ffffff;
 
   /* Borders + lines */
-  --border:           #e3e8f1;
-  --border-strong:    #cbd5e1;
+  --border:           #ded6ca;
+  --border-strong:     #c7b9a8;
 
   /* Accents */
   --accent:           #4f46e5;

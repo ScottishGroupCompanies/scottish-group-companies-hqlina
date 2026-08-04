@@ -4,7 +4,7 @@
  * agent inspector drawer. Command bar in topbar. Company filter persists
  * via localStorage.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useHQData } from '../hooks/useHQData.js';
 import { loadCompanyFilter, saveCompanyFilter, matchesCompany } from '../components/CompanyFilter.jsx';
 import Sidebar, { Topbar, CommandBar } from './Shell.jsx';
@@ -22,6 +22,7 @@ import CompanyFilter from '../components/CompanyFilter.jsx';
 import SSGPipelineTeamView from '../views/SSGPipelineTeamView.jsx';
 import PFWTeamView from '../views/PFWTeamView.jsx';
 import AgentControlView from '../views/AgentControlView.jsx';
+import CommandCenterView from '../views/CommandCenterView.jsx';
 import { lazy, Suspense } from 'react';
 // Phase H: single canonical AI Headquarters
 const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
@@ -29,7 +30,7 @@ const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
 // Presentation Safe Mode — routes reachable from navigation. Any other
 // section value (a hidden route opened directly, or an invalid one) is
 // redirected to 'overview' so the app never shows a blank page or crash.
-const PRESENTATION_ROUTES = ['overview', 'agents', 'models', 'automations', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters', 'agent-control'];
+const PRESENTATION_ROUTES = ['overview', 'command-center', 'agents', 'models', 'automations', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters', 'agent-control'];
 function safeSection(s) {
   return PRESENTATION_ROUTES.includes(s) ? s : 'overview';
 }
@@ -39,7 +40,7 @@ export default function ModernHQ() {
   const {
     agents, tasks, activity, approvals, metrics, automation,
     companies, aiTasks, cronHealth, outputs, usage, tasksByDay, dbAvailable, apiOnline,
-    lastPoll, isLoading, refresh, summary,
+    lastPoll, refresh, summary,
   } = data;
 
   const [section, setSectionRaw] = useState('overview');
@@ -73,12 +74,8 @@ export default function ModernHQ() {
   const selectedAgentDetail = useMemo(() => {
     if (!selectedAgent) return null;
     const recent = (tasks || []).filter(t => t.assignee === selectedAgent.profile_id).slice(0, 10);
-    const cronJobs = (automation?.all_crons || automation?.cron_summary || automation?.crons || []).filter(j =>
-      j.managed_by?.includes?.(selectedAgent.profile_id) ||
-      j.id === (selectedAgent.managed_by?.split(' ').pop())
-    );
     return { ...selectedAgent, recent };
-  }, [selectedAgent, tasks, automation]);
+  }, [selectedAgent, tasks]);
 
   return (
     <div className="app-shell">
@@ -123,6 +120,26 @@ export default function ModernHQ() {
         </div>
 
         <div style={{ padding: 20 }}>
+          {section === 'command-center' && (
+            <CommandCenterView
+              agents={agents}
+              tasks={tasks}
+              activity={activity}
+              approvals={approvals}
+              automation={automation}
+              companies={companies}
+              usage={usage}
+              cronHealth={cronHealth}
+              outputs={outputs}
+              tasksByDay={tasksByDay}
+              apiOnline={apiOnline}
+              dbAvailable={dbAvailable}
+              lastPoll={lastPoll}
+              onNavigate={setSection}
+              onSelectAgent={setSelectedAgent}
+              refresh={refresh}
+            />
+          )}
           {section === 'overview' && (
             <OverviewView
               agents={filteredAgents}
