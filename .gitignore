@@ -48,3 +48,5 @@ id_rsa*
 
 # Sim asset raw source files (large, regenerable from Higgsfield)
 frontend/public/sim-assets/characters/**/*-raw.png
+snapshot-evidence/*.json
+snapshot-logs/*.log
