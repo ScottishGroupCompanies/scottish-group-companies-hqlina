@@ -41,6 +41,10 @@ export const Api = {
   tasksByDay:      (days = 14) => safeGet(`/tasks/by-day?days=${days}`),
   usageReal:       (days = 7) => safeGet(`/usage/real?days=${days}`),
   hqSnapshot:      () => safeGet('/hq/snapshot'),
+  overview:        () => safeGet('/overview'),
+  contentRuns:     () => safeGet('/content-runs'),
+  costs:           () => safeGet('/costs'),
+  systemHealth:    () => safeGet('/system-health'),
 
   // Phase J.2 — OpenRouter Cost Intelligence (read-only, dev ledger)
   openrouterSummary:      () => safeGet('/openrouter/summary'),

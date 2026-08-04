@@ -40,7 +40,7 @@ export default function ModernHQ() {
   const {
     agents, tasks, activity, approvals, metrics, automation,
     companies, aiTasks, cronHealth, outputs, usage, tasksByDay, dbAvailable, apiOnline,
-    lastPoll, refresh, summary,
+    lastPoll, refresh, summary, freshnessStatus, snapshotGeneratedAt,
   } = data;
 
   const [section, setSectionRaw] = useState('overview');
@@ -83,6 +83,8 @@ export default function ModernHQ() {
         apiOnline={apiOnline}
         dbAvailable={dbAvailable}
         lastPoll={lastPoll}
+        freshnessStatus={freshnessStatus}
+        snapshotGeneratedAt={snapshotGeneratedAt}
         onRefresh={refresh}
         commandBar={
           <CommandBar

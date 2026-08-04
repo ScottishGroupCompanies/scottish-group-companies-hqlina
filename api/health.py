@@ -1,24 +1,13 @@
-"""
-Vercel Function: /api/health
-Health check endpoint.
-"""
 from http.server import BaseHTTPRequestHandler
 import json
+from _snapshot_views import current
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200)
-        self.send_header('Content-type', 'application/json')
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.end_headers()
-        
-        response = {
-            "status": "ok",
-            "service": "SGC HQ API",
-            "version": "2.1.0-vercel",
-            "environment": "production",
-            "storage": "static-snapshot"
-        }
-        
-        self.wfile.write(json.dumps(response).encode())
-        return
+        env = current()
+        body = {"status": "ok", "service": "SGC HQ API", "version": "3.0.0", "storage": "sanitized-snapshot", "freshnessStatus": env.get("freshnessStatus"), "generatedAt": env.get("generatedAt"), "sourceHeartbeat": env.get("sourceHeartbeat")}
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(json.dumps(body, separators=(",", ":")).encode())
+    def do_POST(self):
+        self.send_response(405); self.end_headers()
+
+handler = handler

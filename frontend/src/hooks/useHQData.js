@@ -28,12 +28,14 @@ export function useHQData() {
   const [dbAvailable,setDbAvailable]= useState(true);
   const [apiOnline,  setApiOnline]  = useState(true);
   const [lastPoll,   setLastPoll]   = useState(null);
-  const [isLoading,  setIsLoading]  = useState(true);
+  const [isLoading,  setIsLoading  ] = useState(true);
+  const [freshnessStatus, setFreshnessStatus] = useState('UNAVAILABLE');
+  const [snapshotGeneratedAt, setSnapshotGeneratedAt] = useState(null);
 
   const timerRef = useRef(null);
 
   const poll = useCallback(async () => {
-    const [a, t, ev, ap, mt, au, co, ai, ch, ot, tbd] = await Promise.all([
+    const [a, t, ev, ap, mt, au, co, ai, ch, ot, tbd, overview] = await Promise.all([
       Api.agents(),
       Api.tasks({ limit: 200 }),
       Api.activity({ limit: 100 }),
@@ -45,9 +47,15 @@ export function useHQData() {
       Api.cronHealth(),
       Api.outputs({ limit: 50 }),
       Api.tasksByDay(14),
+      Api.overview(),
     ]);
 
     setApiOnline(isOk(a, t));
+    if (overview) {
+      setFreshnessStatus(overview.freshnessStatus || 'UNAVAILABLE');
+      setSnapshotGeneratedAt(overview.generatedAt || null);
+      setApiOnline(true);
+    }
     if (a?.agents) setAgents(a.agents);
     if (t?.tasks)  {
       setTasks(t.tasks);
@@ -94,6 +102,6 @@ export function useHQData() {
   return {
     agents, tasks, activity, approvals, metrics, automation, companies,
     aiTasks, cronHealth, outputs, usage, tasksByDay, dbAvailable, apiOnline,
-    lastPoll, isLoading, refresh, summary,
+    lastPoll, isLoading, refresh, summary, freshnessStatus, snapshotGeneratedAt,
   };
 }
