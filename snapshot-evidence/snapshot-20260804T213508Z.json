@@ -1,0 +1,112 @@
+{
+  "activityEvents": [],
+  "freshnessStatus": "LIVE",
+  "approvals": [],
+  "systemHealth": {
+    "integrationStatus": "partial",
+    "staleStatus": "fresh",
+    "gatewayStatus": "observed",
+    "publicationSystemStatus": "observed",
+    "lastHeartbeat": "2026-08-04T21:35:08.747364+00:00"
+  },
+  "companies": [
+    {
+      "itemsRequiringAttention": 0,
+      "status": "Unavailable",
+      "activeAgents": 0,
+      "id": "Company-6920c64ce8",
+      "upcomingRuns": [],
+      "displayName": "Scottish Stained Glass",
+      "currentBlockers": []
+    },
+    {
+      "itemsRequiringAttention": 0,
+      "status": "Unavailable",
+      "activeAgents": 0,
+      "id": "Company-c787e7f19e",
+      "upcomingRuns": [],
+      "displayName": "Picture Framing Workshop",
+      "currentBlockers": []
+    },
+    {
+      "itemsRequiringAttention": 0,
+      "status": "Unavailable",
+      "activeAgents": 0,
+      "id": "Company-71d60e46be",
+      "upcomingRuns": [],
+      "displayName": "Scottish Home Improvements",
+      "currentBlockers": []
+    },
+    {
+      "itemsRequiringAttention": 0,
+      "status": "Unavailable",
+      "activeAgents": 0,
+      "id": "Company-8618a84327",
+      "upcomingRuns": [],
+      "displayName": "Scottish Window Tinting",
+      "currentBlockers": []
+    }
+  ],
+  "automations": [],
+  "agents": [],
+  "sourceHeartbeat": {
+    "detail": "local adapter observation",
+    "status": "degraded",
+    "activeAgents": 0,
+    "lastHeartbeat": "2026-08-04T21:35:08.747364+00:00"
+  },
+  "generatedAt": "2026-08-04T21:35:08.747364+00:00",
+  "schemaVersion": "1.0",
+  "sourceStatuses": [
+    {
+      "status": "unavailable",
+      "source": "hq_snapshot",
+      "lastObservedAt": "2026-08-04T21:35:08.747364+00:00",
+      "detail": "source unavailable"
+    },
+    {
+      "status": "unavailable",
+      "source": "agents",
+      "lastObservedAt": "2026-08-04T21:35:08.747364+00:00",
+      "detail": "source unavailable"
+    },
+    {
+      "status": "unavailable",
+      "source": "teams",
+      "lastObservedAt": "2026-08-04T21:35:08.747364+00:00",
+      "detail": "source unavailable"
+    },
+    {
+      "status": "unavailable",
+      "source": "automations",
+      "lastObservedAt": "2026-08-04T21:35:08.747364+00:00",
+      "detail": "source unavailable"
+    },
+    {
+      "status": "unavailable",
+      "source": "activity",
+      "lastObservedAt": "2026-08-04T21:35:08.747364+00:00",
+      "detail": "source unavailable"
+    },
+    {
+      "status": "unavailable",
+      "source": "approvals",
+      "lastObservedAt": "2026-08-04T21:35:08.747364+00:00",
+      "detail": "source unavailable"
+    },
+    {
+      "status": "unavailable",
+      "source": "openrouter",
+      "lastObservedAt": "2026-08-04T21:35:08.747364+00:00",
+      "detail": "source unavailable"
+    },
+    {
+      "status": "unavailable",
+      "source": "health",
+      "lastObservedAt": "2026-08-04T21:35:08.747364+00:00",
+      "detail": "source unavailable"
+    }
+  ],
+  "costs": [],
+  "contentRuns": []
+}
