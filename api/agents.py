@@ -1,5 +1,9 @@
 from http.server import BaseHTTPRequestHandler
 import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _snapshot_views import current, items, metadata, legacy_agent
 
 class handler(BaseHTTPRequestHandler):

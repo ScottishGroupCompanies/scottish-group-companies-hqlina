@@ -13,9 +13,9 @@ from _snapshot_storage import read_latest
 
 
 def _envelope(snapshot):
-    if not snapshot:
+    if not isinstance(snapshot, dict) or not snapshot.get("generatedAt"):
         return {"data": [], "freshnessStatus": "UNAVAILABLE", "generatedAt": None, "sourceHeartbeat": {"status": "unavailable"}}
-    generated = snapshot.get("generatedAt")
+    generated = snapshot["generatedAt"]
     return {"data": snapshot, "freshnessStatus": freshness_for(generated), "generatedAt": generated, "sourceHeartbeat": snapshot.get("sourceHeartbeat", {})}
 
 
