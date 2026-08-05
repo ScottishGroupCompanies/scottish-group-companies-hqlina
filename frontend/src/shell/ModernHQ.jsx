@@ -165,8 +165,8 @@ export default function ModernHQ() {
               onNavigate={setSection}
             />
           )}
-          {section === 'companies' && <CompaniesView agents={agents} automations={automation?.all_crons || automation?.automations || []} activity={activity} onNavigate={setSection} />}
-          {section === 'teams' && <TeamsView agents={agents} automations={automation?.all_crons || automation?.automations || []} activity={activity} />}
+          {section === 'companies' && <CompaniesView agents={agents} automations={automation?.all_crons || automation?.automations || []} activity={activity} />}
+          {section === 'teams' && <TeamsView agents={agents} automations={automation?.all_crons || automation?.automations || []} runtimeTeams={automation?.teams || []} />}
           {section === 'content-pipeline' && <ContentPipelineView automations={automation?.all_crons || automation?.automations || []} outputs={outputs} approvals={approvals?.approvals || []} />}
           {section === 'agents' && (
             <AgentsView

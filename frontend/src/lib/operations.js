@@ -145,3 +145,52 @@ export function teamLabel(teamId) { return TEAM_DEFS.find(team => team.id === te
 
 export function teamIdForCompany(companyId) { return CONTENT_TEAM_DEFS.find(team => team.companyId === companyId)?.id || 'unattributed'; }
 
+// Verified workflow stages are not Hermes profiles. They are displayable only
+// because the referenced runner/skill/API inventory documents their execution.
+export const PIPELINE_WORKER_DEFS = {
+  'shi-content-team': [
+    { id: 'shi-seo-intelligence', name: 'SHI SEO Intelligence', responsibility: 'Dated Colorado search-demand and homeowner-query brief', model: 'OpenRouter text · Unavailable', evidence: 'SHI controlled runner: live topic/keyword selection' },
+    { id: 'shi-content-writer', name: 'SHI Content Writer', responsibility: 'Article generation and editorial content', model: 'OpenRouter text · Unavailable', evidence: 'SHI controlled runner: article generation' },
+    { id: 'shi-facts-editorial-qa', name: 'SHI Facts & Editorial QA', responsibility: 'Facts, HTML, links, claims and editorial gates', model: 'Validation workflow', evidence: 'SHI controlled runner: validation gates' },
+    { id: 'shi-hero-image-producer', name: 'SHI Hero Image Producer', responsibility: '16:9 hero via Higgsfield Nano Banana 2', model: 'Higgsfield · nano_banana_2', evidence: 'SHI two-asset runner pattern' },
+    { id: 'shi-supporting-graphic-producer', name: 'SHI Supporting Graphic Producer', responsibility: 'Educational 4:3 article graphic and insertion', model: 'Higgsfield · nano_banana_2', evidence: 'SHI two-asset runner pattern' },
+    { id: 'shi-wordpress-publisher', name: 'SHI WordPress Publisher', responsibility: 'Media readback, post publish and public URL verification', model: 'WordPress REST', evidence: 'SHI controlled runner: publish/readback gates' },
+  ],
+  'ssg-classes-team': [
+    { id: 'ssg-classes-seo-intelligence', name: 'SSG Classes SEO Intelligence', responsibility: 'Classes-first Colorado/Denver search research', model: 'OpenRouter text · runtime varies', evidence: 'SSG Classes pipeline: keyword research + content strategy' },
+    { id: 'ssg-classes-writer', name: 'SSG Classes Writer', responsibility: 'BlogPost TSX article draft', model: 'OpenRouter text · runtime varies', evidence: 'SSG Classes pipeline: article draft stage' },
+    { id: 'ssg-visual-producer', name: 'SSG Visual Producer', responsibility: 'Classes article hero image', model: 'Higgsfield · runtime varies', evidence: 'SSG Classes pipeline: hero image stage' },
+    { id: 'ssg-editorial-technical-qa', name: 'SSG Editorial & Technical QA', responsibility: 'SEO, editorial, unicode and technical gates', model: 'Validation workflow', evidence: 'SSG Classes pipeline: SEO/editorial QA stages' },
+    { id: 'ssg-lovable-package-builder', name: 'Lovable Package Builder', responsibility: 'Ready-for-Lovable publish package', model: 'Build/package tooling', evidence: 'SSG Classes pipeline: manual Lovable publish terminus' },
+  ],
+  // Only the six workers present in the verified /api/teams inventory are shown.
+  'pfw-content-team': [
+    { id: 'pfwks-seo-creator', name: 'PFW SEO Intelligence', responsibility: 'Professional custom-framing search demand', model: 'Runtime varies', evidence: 'Verified /api/teams worker' },
+    { id: 'pfwks-hero-generator', name: 'PFW Hero Image Producer', responsibility: 'Blog hero image generation', model: 'Higgsfield · runtime varies', evidence: 'Verified /api/teams worker' },
+    { id: 'pfwks-fb-poster', name: 'PFW Facebook Publisher', responsibility: 'Facebook social delivery', model: 'Meta publishing tool', evidence: 'Verified /api/teams worker' },
+    { id: 'pfwks-ig-poster', name: 'PFW Instagram Publisher', responsibility: 'Instagram social delivery', model: 'Meta publishing tool', evidence: 'Verified /api/teams worker' },
+    { id: 'pfwks-pin-poster', name: 'PFW Pinterest Publisher', responsibility: 'Pinterest social delivery', model: 'Pinterest publishing tool', evidence: 'Verified /api/teams worker' },
+    { id: 'pfwks-video-producer', name: 'PFW Video Producer', responsibility: 'Short-form video production', model: 'Video workflow · runtime varies', evidence: 'Verified /api/teams worker' },
+  ],
+};
+
+export const AUTOMATION_DEFS = {
+  'shi-content-team': [
+    { id: 'shi-primary-production', name: 'SHI Primary Production', evidence: 'SHI controlled production runner reference' },
+    { id: 'shi-retry-monitor', name: 'SHI Retry Monitor', evidence: 'SHI controlled runner retry/suppression rules' },
+  ],
+  'ssg-classes-team': [{ id: 'ssg-manual-lovable-publish', name: 'Manual Lovable Publish / Update', evidence: 'SSG Classes pipeline auto_publish=false/manual publish gate' }],
+  'pfw-content-team': [],
+};
+
+export function pipelineWorkersForTeam(teamId) { return PIPELINE_WORKER_DEFS[teamId] || []; }
+export function automationsForTeam(teamId) { return AUTOMATION_DEFS[teamId] || []; }
+
+export function runtimeWorkerState(teamId, worker, runtimeTeams = []) {
+  const aliases = { 'ssg-classes-team': ['ssg-classes-team', 'ssg-classes-seo-blog'], 'pfw-content-team': ['pfw-content-team', 'pfw-content-publishing'] };
+  const runtime = runtimeTeams.find(team => aliases[teamId]?.includes(team.id));
+  const runtimeWorker = runtime?.workers?.find(item => item.id === worker.id || item.display_name?.toLowerCase().includes(worker.name.replace(/^.*? /, '').toLowerCase()));
+  if (runtimeWorker) return { ...worker, state: runtimeWorker.status === 'waiting_approval' ? 'Waiting for Approval' : runtimeWorker.status === 'working' ? 'Researching' : runtimeWorker.status === 'scheduled' ? 'Scheduled' : runtimeWorker.status === 'blocked' ? 'Blocked' : 'Idle', currentTask: runtime.current_article || 'Unavailable', heartbeat: runtimeWorker.last_activity || 'Unavailable' };
+  return { ...worker, state: 'Idle', currentTask: 'Unavailable', heartbeat: 'Unavailable' };
+}
+

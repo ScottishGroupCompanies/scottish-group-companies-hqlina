@@ -8,6 +8,7 @@ import './visual/visual.css';
 import './styles/command-center.css';
 import './styles/premium-operations.css';
 import './styles/team-usage.css';
+import './styles/pipeline-operations.css';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
