@@ -9,20 +9,18 @@ import ConnectionStatus from '../components/ConnectionStatus.jsx';
 export const PRESENTATION_MODE = true;
 
 const ALL_SECTIONS = [
-  { id: 'command-center', label: 'Command Center',  icon: '⌘' },
-  { id: 'overview',       label: 'Overview',        icon: '◉' },
-  { id: 'agents',         label: 'Agents',          icon: '◇' },
-  { id: 'agent-control',  label: 'Agent Control',   icon: '⚡' },
-  { id: 'tasks',          label: 'Tasks',           icon: '☷' },
-  { id: 'approvals',      label: 'Approvals',       icon: '?' },
-  { id: 'models',         label: 'Models & Usage',  icon: '⌬' },
-  { id: 'automations',    label: 'Automations',     icon: '⌚' },
-  { id: 'reports',        label: 'Reports',         icon: '◧' },
-  { id: 'activity',       label: 'Activity',        icon: '⌁' },
-  { id: 'settings',       label: 'Settings',        icon: '⚙' },
+  { id: 'overview',         label: 'Overview',          icon: '◉' },
+  { id: 'companies',        label: 'Companies',         icon: '▦' },
+  { id: 'teams',            label: 'Teams',             icon: '✦' },
+  { id: 'agents',           label: 'Agents',            icon: '◇' },
+  { id: 'automations',      label: 'Automations',       icon: '⌚' },
+  { id: 'content-pipeline', label: 'Content Pipeline',  icon: '↗' },
+  { id: 'approvals',        label: 'Approvals',         icon: '?' },
+  { id: 'models',           label: 'Models & Usage',    icon: '⌬' },
+  { id: 'activity',         label: 'Activity',          icon: '⌁' },
 ];
 
-const PRESENTATION_SECTION_IDS = ['command-center', 'overview', 'agents', 'agent-control', 'models', 'automations', 'activity'];
+const PRESENTATION_SECTION_IDS = ['overview', 'companies', 'teams', 'agents', 'automations', 'content-pipeline', 'approvals', 'models', 'activity'];
 
 const SECTIONS = PRESENTATION_MODE
   ? ALL_SECTIONS.filter(s => PRESENTATION_SECTION_IDS.includes(s.id))
@@ -174,7 +172,7 @@ export function Clock() {
   );
 }
 
-export function Topbar({ apiOnline, dbAvailable, lastPoll, onRefresh, commandBar }) {
+export function Topbar({ apiOnline, dbAvailable, lastPoll, freshnessStatus, snapshotGeneratedAt, operationalStatus, onRefresh, commandBar }) {
   return (
     <header className="app-topbar" style={{
       display: 'flex', alignItems: 'center', gap: 16,
@@ -202,7 +200,7 @@ export function Topbar({ apiOnline, dbAvailable, lastPoll, onRefresh, commandBar
         </div>
       </div>
       {commandBar}
-      <ConnectionStatus apiOnline={apiOnline} dbAvailable={dbAvailable} lastPoll={lastPoll} />
+      <div title={operationalStatus?.reason || 'Operational status'} style={{ display:'inline-flex', alignItems:'center', gap:7, padding:'6px 10px', border:'1px solid var(--border)', borderRadius:999, fontSize:10, fontWeight:800, color: operationalStatus?.label === 'LIVE' ? '#15803d' : operationalStatus?.label === 'PARTIAL' ? '#a16207' : operationalStatus?.label === 'STALE' ? '#b45309' : '#b91c1c', background: operationalStatus?.label === 'LIVE' ? '#f0fdf4' : operationalStatus?.label === 'PARTIAL' ? '#fffbeb' : '#fef2f2' }}><span style={{ width:7, height:7, borderRadius:'50%', background:'currentColor' }} />{operationalStatus?.label || freshnessStatus || 'UNAVAILABLE'}{operationalStatus?.label !== 'LIVE' && operationalStatus?.reason && <span style={{ fontWeight:500, maxWidth:180, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>· {operationalStatus.reason}</span>}</div>
       <button type="button" onClick={onRefresh} title="Refresh now"
         style={{ width: 32, height: 32, padding: 0, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         ↻

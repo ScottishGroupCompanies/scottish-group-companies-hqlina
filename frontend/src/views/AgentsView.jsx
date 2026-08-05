@@ -16,6 +16,7 @@ import ViewSelector from '../components/ViewSelector.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { matchesCompany } from '../components/CompanyFilter.jsx';
+import { companyForAgent, teamForAgent, normalizeStatus, truthLabel } from '../lib/operations.js';
 
 const API = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
@@ -214,6 +215,16 @@ function AgentCardWithBadge({ agent, onSelect, teamsById, onNavigate }) {
   );
 }
 
+function OperationalAgentCard({ agent, onSelect, teamsById, onNavigate }) {
+  const company = companyForAgent(agent);
+  const team = teamForAgent(agent);
+  const status = normalizeStatus(agent.current_status);
+  return <article onClick={() => onSelect?.(agent)} style={{ background:'var(--bg-elevated)', border:'1px solid var(--border)', borderRadius:14, padding:16, cursor:'pointer', boxShadow:'var(--shadow-sm)' }}>
+    <div style={{ display:'flex', justifyContent:'space-between', gap:10, alignItems:'flex-start' }}><div><div style={{ fontWeight:700 }}>{agent.display_name || agent.profile_id}</div><div style={{ fontSize:11, color:'var(--text-muted)', marginTop:3 }}>{company?.name || 'Unattributed / unavailable'} · {team}</div></div><WorkerStatusChip status={status.toLowerCase()} small /></div>
+    <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10, marginTop:14, fontSize:11 }}><div><div className="label-eyebrow">Role</div><div style={{ marginTop:3 }}>{truthLabel(agent.role)}</div></div><div><div className="label-eyebrow">Model</div><div style={{ marginTop:3 }}>{truthLabel(agent.model || agent.provider)}</div></div><div><div className="label-eyebrow">Last action</div><div style={{ marginTop:3 }}>{truthLabel(agent.current_task_title || agent.last_activity)}</div></div><div><div className="label-eyebrow">Next action</div><div style={{ marginTop:3 }}>{truthLabel(agent.next_action)}</div></div><div><div className="label-eyebrow">Recent cost</div><div style={{ marginTop:3 }}>Unavailable</div></div><div><div className="label-eyebrow">Blocker</div><div style={{ marginTop:3, color: agent.error_state ? '#b91c1c' : 'var(--text-muted)' }}>{truthLabel(agent.error_state)}</div></div></div>
+  </article>;
+}
+
 /* ── Unified search result item ─────────────────────────────────────────── */
 function SearchResultItem({ item, onSelect, onNavigate }) {
   if (item._type === 'primary') {
@@ -393,7 +404,7 @@ export default function AgentsView({ agents, onSelect, companyFilter, onNavigate
                 ) : (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 'var(--sp-3)' }}>
                     {filteredPrimary.map(a => (
-                      <AgentCardWithBadge key={a.profile_id} agent={a} onSelect={onSelect} teamsById={teamsById} onNavigate={onNavigate} />
+                      <OperationalAgentCard key={a.profile_id} agent={a} onSelect={onSelect} teamsById={teamsById} onNavigate={onNavigate} />
                     ))}
                   </div>
                 )}
@@ -426,7 +437,7 @@ export default function AgentsView({ agents, onSelect, companyFilter, onNavigate
               ? <EmptyState title="No primary agents" sub="Adjust your company filter." />
               : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 'var(--sp-3)' }}>
                   {filteredPrimary.map(a => (
-                    <AgentCardWithBadge key={a.profile_id} agent={a} onSelect={onSelect} teamsById={teamsById} onNavigate={onNavigate} />
+                    <OperationalAgentCard key={a.profile_id} agent={a} onSelect={onSelect} teamsById={teamsById} onNavigate={onNavigate} />
                   ))}
                 </div>
           )}
