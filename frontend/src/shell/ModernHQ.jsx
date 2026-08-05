@@ -24,7 +24,7 @@ import PFWTeamView from '../views/PFWTeamView.jsx';
 import AgentControlView from '../views/AgentControlView.jsx';
 import CommandCenterView from '../views/CommandCenterView.jsx';
 import { CompaniesView, TeamsView, ContentPipelineView } from '../views/OperationsViews.jsx';
-import { operationalStatus } from '../lib/operations.js';
+import { operationalStatus, agentUsageSummary } from '../lib/operations.js';
 import { lazy, Suspense } from 'react';
 // Phase H: single canonical AI Headquarters
 const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
@@ -41,7 +41,7 @@ export default function ModernHQ() {
   const data = useHQData();
   const {
     agents, tasks, activity, approvals, metrics, automation,
-    companies, aiTasks, cronHealth, outputs, usage, tasksByDay, dbAvailable, apiOnline,
+    companies, aiTasks, cronHealth, outputs, usage, usageLedger, tasksByDay, dbAvailable, apiOnline,
     lastPoll, refresh, summary, freshnessStatus, snapshotGeneratedAt,
   } = data;
 
@@ -77,8 +77,8 @@ export default function ModernHQ() {
   const selectedAgentDetail = useMemo(() => {
     if (!selectedAgent) return null;
     const recent = (tasks || []).filter(t => t.assignee === selectedAgent.profile_id).slice(0, 10);
-    return { ...selectedAgent, recent };
-  }, [selectedAgent, tasks]);
+    return { ...selectedAgent, recent, usage: agentUsageSummary(usageLedger, selectedAgent.profile_id) };
+  }, [selectedAgent, tasks, usageLedger]);
 
   return (
     <div className="app-shell">
@@ -171,6 +171,7 @@ export default function ModernHQ() {
           {section === 'agents' && (
             <AgentsView
               agents={filteredAgents}
+              usageLedger={usageLedger}
               onSelect={setSelectedAgent}
               companyFilter={companyFilter}
               onNavigate={setSection}

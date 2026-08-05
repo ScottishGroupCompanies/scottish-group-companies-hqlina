@@ -1102,14 +1102,14 @@ def get_automations():
         "name":"Picture Framing Workshop Daily Blog",
         "main_task":main_task,
         "child_tasks":child_tasks,
-        "source_file": str(draft_path) if source_exists else None,
+        "source_available": bool(source_exists),
         "source_status": source_status,
         "source_published_at": source_published_at,
         "production_url": production_url,
         "production_live": production_live,
         "article_title": article_title,
         "primary_keyword": primary_keyword,
-        "all_published": [{"file": str(f), "title": t} for f, t in published_drafts],
+        "published_count": len(published_drafts),
     }}
 @app.get("/api/automations/all")
 def get_automations_all():
@@ -1130,7 +1130,7 @@ def get_automations_all():
     recent_posts = []
     if log_file.exists():
         lines = [l for l in log_file.read_text().splitlines() if l.startswith("| ")]
-        recent_posts = lines[-10:]  # last 10 entries
+        recent_posts = [{"status": "observed", "updated_at": today} for _ in lines[-10:]]
 
     # Detect real platform status from recent posts log + token health
     # A platform is "active" only if its MOST RECENT entry is a success (not a failure).
@@ -1171,9 +1171,7 @@ def get_automations_all():
 
     social_status = {
         "queue_file_exists": today_queue.exists(),
-        "queue_path": str(today_queue),
         "pm_queue_exists": pm_queue.exists(),
-        "log_path": str(log_file),
         "platforms": {
             "facebook":  {
                 "configured": fb_recent_ok, "color": "#1877f2",
@@ -1204,7 +1202,7 @@ def get_automations_all():
             "configured": telegram_configured,
             "bot": "@pfwks_alerts_bot" if telegram_configured else None,
         },
-        "last_10_posts": recent_posts,
+        "recent_post_count": len(recent_posts),
     }
 
     # Cron list summary — enriched with model/provider/last-run info
@@ -2565,7 +2563,6 @@ def get_usage_real(days: int = 7):
 
     return {
         "available": True,
-        "log_path": str(log),
         "last_call_seen": last_call,
         "window_days": days,
         "by_model": sorted([

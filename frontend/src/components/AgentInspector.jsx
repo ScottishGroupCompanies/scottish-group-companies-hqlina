@@ -104,7 +104,11 @@ export default function AgentInspector({ agent, onClose, recentTasks = [], cronJ
         </Section>
 
         <Section title="Cost">
-          <CostDisplay unavailable note="No usage data from current provider logs" />
+          <Row label="Current run cost" value="Unavailable" />
+          <Row label="Ledger requests" value={agent.usage?.requests ?? 'Unavailable'} />
+          <Row label="Attributed cost" value={agent.usage?.cost == null ? 'Unavailable' : `$${agent.usage.cost.toFixed(4)}`} />
+          <Row label="Attributed tokens" value={agent.usage?.tokens == null ? 'Unavailable' : agent.usage.tokens.toLocaleString()} />
+          <CostDisplay unavailable note="Provider cost is only shown when attributable in the ledger" />
         </Section>
 
         {cronJobs.length > 0 && (

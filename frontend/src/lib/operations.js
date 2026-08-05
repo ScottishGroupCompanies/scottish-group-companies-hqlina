@@ -12,8 +12,41 @@ export function companyFor(value = '') {
   return COMPANY_DEFS.find(c => c.aliases.some(a => text.includes(a))) || null;
 }
 
+const PRIMARY_DISPLAY_NAMES = {
+  'sgc-director': 'SGC Director',
+  'ssg-brand-lead': 'SSG Brand Lead',
+  'ssg-church-restoration': 'Church Restoration',
+  'ssg-classes': 'SSG Classes',
+  'swt-brand-lead': 'Window Tinting Brand Lead',
+  'shi-brand-lead': 'Home Improvements Brand Lead',
+  'picture-framing-brand-lead': 'Picture Framing Brand Lead',
+  'web-builder': 'PFW Web Builder',
+  'content-seo': 'Content & SEO',
+  'qa-controller': 'QA Controller',
+};
+
+export function primaryDisplayName(agent = {}) {
+  return PRIMARY_DISPLAY_NAMES[agent.profile_id] || agent.display_name || agent.profile_id || 'Unavailable';
+}
+
 export function companyForAgent(agent = {}) {
-  return companyFor(`${agent.brand || ''} ${agent.company || ''} ${agent.display_name || ''}`);
+  return companyFor(`${agent.brand || ''} ${agent.company || ''} ${agent.display_name || ''} ${agent.profile_id || ''}`);
+}
+
+export function agentUsageSummary(rows = [], agentId) {
+  const own = rows.filter(row => row.agent_id === agentId);
+  const actual = own.filter(row => typeof row.actual_cost_usd === 'number');
+  return {
+    requests: own.length,
+    cost: actual.length ? actual.reduce((sum, row) => sum + row.actual_cost_usd, 0) : null,
+    tokens: own.some(row => typeof row.total_tokens === 'number') ? own.reduce((sum, row) => sum + (row.total_tokens || 0), 0) : null,
+    lastError: [...own].reverse().find(row => String(row.status || '').toLowerCase() === 'error')?.error || null,
+  };
+}
+
+export function sanitizeOperationalError(value) {
+  if (!value) return null;
+  return String(value).replace(/[\r\n]+/g, ' ').replace(/(\/Users\/|~\/|\/tmp\/|\.hermes|Bearer\s+|api[_-]?key|token|secret|password)/gi, '[REDACTED]').slice(0, 240);
 }
 
 export function teamForAgent(agent = {}) {

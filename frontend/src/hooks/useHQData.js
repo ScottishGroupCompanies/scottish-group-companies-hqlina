@@ -31,11 +31,12 @@ export function useHQData() {
   const [isLoading,  setIsLoading  ] = useState(true);
   const [freshnessStatus, setFreshnessStatus] = useState('UNAVAILABLE');
   const [snapshotGeneratedAt, setSnapshotGeneratedAt] = useState(null);
+  const [usageLedger, setUsageLedger] = useState([]);
 
   const timerRef = useRef(null);
 
   const poll = useCallback(async () => {
-    const [a, t, ev, ap, mt, au, co, ai, ch, ot, tbd, overview] = await Promise.all([
+    const [a, t, ev, ap, mt, au, co, ai, ch, ot, tbd, overview, ledger] = await Promise.all([
       Api.agents(),
       Api.tasks({ limit: 200 }),
       Api.activity({ limit: 100 }),
@@ -48,6 +49,7 @@ export function useHQData() {
       Api.outputs({ limit: 50 }),
       Api.tasksByDay(14),
       Api.overview(),
+      Api.openrouterLedger(500),
     ]);
 
     setApiOnline(isOk(a, t));
@@ -70,6 +72,7 @@ export function useHQData() {
     if (ch)         setCronHealth(ch);
     if (ot?.outputs) setOutputs(ot.outputs);
     if (tbd?.by_day) setTasksByDay(tbd);
+    if (ledger?.rows) setUsageLedger(ledger.rows);
 
     // Real usage data (parsed from agent.log)
     try {
@@ -101,7 +104,7 @@ export function useHQData() {
 
   return {
     agents, tasks, activity, approvals, metrics, automation, companies,
-    aiTasks, cronHealth, outputs, usage, tasksByDay, dbAvailable, apiOnline,
+    aiTasks, cronHealth, outputs, usage, usageLedger, tasksByDay, dbAvailable, apiOnline,
     lastPoll, isLoading, refresh, summary, freshnessStatus, snapshotGeneratedAt,
   };
 }
