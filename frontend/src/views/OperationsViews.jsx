@@ -1,4 +1,4 @@
-import { COMPANY_DEFS, TEAM_DEFS, companyForAgent, teamForAgent, companyAutomationRows, latestActivityForCompany, fmtDate, truthLabel, normalizeStatus } from '../lib/operations.js';
+import { COMPANY_DEFS, TEAM_DEFS, SHI_WORKFLOW_DEFS, companyForAgent, teamForAgent, companyAutomationRows, latestActivityForCompany, fmtDate, truthLabel, normalizeStatus } from '../lib/operations.js';
 
 const tone = {
   live: ['#dff7eb', '#147a50'],
@@ -53,6 +53,7 @@ function TeamCard({ team, agents, automations }) {
       <div><span>Core models</span><strong>{models.length ? models.join(' · ') : 'Unavailable'}</strong></div>
       <div><span>Latest output</span><strong>{latest?.last_activity || 'Unavailable'}</strong></div>
     </div>
+    {team.id === 'shi-content-team' && <div className="ops-workflow-strip">{SHI_WORKFLOW_DEFS.map(workflow => <span key={workflow}>{workflow}</span>)}</div>}
     <div className="ops-agent-roster">{members.length ? members.map(agent => <div className="ops-agent-row" key={agent.profile_id}><span className="ops-agent-dot" /><span><b>{agent.display_name}</b><small>{agent.role || 'Specialist'}</small></span><Pill variant={normalizeStatus(agent.current_status) === 'WORKING' ? 'live' : 'muted'}>{normalizeStatus(agent.current_status)}</Pill></div>) : <div className="ops-empty">No verified agents are assigned to this team yet. Team definition remains visible; metrics are not invented.</div>}</div>
   </article>;
 }

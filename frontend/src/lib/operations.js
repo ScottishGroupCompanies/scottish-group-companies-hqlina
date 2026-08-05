@@ -94,3 +94,54 @@ export function fmtDate(value) {
 
 export function truthLabel(value) { return value === null || value === undefined || value === '' ? 'Unavailable' : String(value); }
 
+const LEGACY_TEAM_MAP = {
+  'ssg-content-seo': 'ssg-classes-team',
+  'ssg-classes-seo-blog': 'ssg-classes-team',
+  'pfw-content-publishing': 'pfw-content-team',
+  'pfw-shadow-test': 'unattributed',
+};
+
+export function normalizeLedgerTeamId(row = {}) {
+  if (LEGACY_TEAM_MAP[row.team_id]) return LEGACY_TEAM_MAP[row.team_id];
+  const agent = String(row.agent_id || '').toLowerCase();
+  if (agent.startsWith('ssg-') || agent.includes('stained')) return 'ssg-classes-team';
+  if (agent.startsWith('pfw') || agent.startsWith('picture')) return 'pfw-content-team';
+  if (agent.startsWith('shi-') || agent.includes('home-improvement')) return 'shi-content-team';
+  if (agent.includes('qa') || agent.includes('quality')) return 'qa';
+  if (agent.includes('publish') || agent.includes('poster') || agent.includes('delivery')) return 'publishing';
+  if (agent.includes('web') || agent.includes('infra') || agent.includes('automation')) return 'automation';
+  if (agent.includes('director') || agent.includes('orchestrat')) return 'leadership';
+  return 'unattributed';
+}
+
+export function normalizeUsageRow(row = {}) {
+  const teamId = normalizeLedgerTeamId(row);
+  const company = companyFor(row.business_unit || row.company || '')?.id ||
+    (teamId === 'ssg-classes-team' ? 'ssg-classes' : teamId === 'pfw-content-team' ? 'pfw' : teamId === 'shi-content-team' ? 'shi' : 'unattributed');
+  return { ...row, normalized_team_id: teamId, normalized_company_id: company, actual_cost_usd: typeof row.actual_cost_usd === 'number' ? row.actual_cost_usd : null, input_tokens: row.input_tokens ?? null, output_tokens: row.output_tokens ?? null, total_tokens: row.total_tokens ?? null, requests: 1 };
+}
+
+export function aggregateUsage(rows = [], key) {
+  const groups = new Map();
+  for (const raw of rows) {
+    const row = normalizeUsageRow(raw);
+    const value = row[key] || 'unattributed';
+    const current = groups.get(value) || { key: value, cost: null, input_tokens: 0, output_tokens: 0, total_tokens: 0, requests: 0, hasCost: false };
+    if (typeof row.actual_cost_usd === 'number') { current.cost = (current.cost || 0) + row.actual_cost_usd; current.hasCost = true; }
+    if (typeof row.input_tokens === 'number') current.input_tokens += row.input_tokens;
+    if (typeof row.output_tokens === 'number') current.output_tokens += row.output_tokens;
+    if (typeof row.total_tokens === 'number') current.total_tokens += row.total_tokens;
+    current.requests += 1;
+    groups.set(value, current);
+  }
+  return [...groups.values()].map(x => ({ ...x, cost: x.hasCost ? x.cost : null }));
+}
+
+export const SHI_WORKFLOW_DEFS = [
+  'SEO', 'Production', 'Retry', 'WordPress publish', 'Hero image', 'Supporting graphic',
+];
+
+export function teamLabel(teamId) { return TEAM_DEFS.find(team => team.id === teamId)?.name || 'Unattributed'; }
+
+export function teamIdForCompany(companyId) { return CONTENT_TEAM_DEFS.find(team => team.companyId === companyId)?.id || 'unattributed'; }
+

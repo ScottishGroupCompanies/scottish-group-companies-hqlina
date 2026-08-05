@@ -7,6 +7,7 @@ import './styles/app.css';
 import './visual/visual.css';
 import './styles/command-center.css';
 import './styles/premium-operations.css';
+import './styles/team-usage.css';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
