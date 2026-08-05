@@ -104,6 +104,7 @@ export default function ModernHQ() {
         active={section}
         onNavigate={setSection}
         approvalCount={approvalCount}
+        agents={agents}
       />
 
       <main className="app-content">

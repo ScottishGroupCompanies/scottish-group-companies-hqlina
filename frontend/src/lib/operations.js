@@ -27,14 +27,27 @@ export function teamForAgent(agent = {}) {
 }
 
 export const TEAM_DEFS = [
-  { id: 'ssg-team', name: 'SSG Classes Team', companyId: 'ssg-classes', hint: 'SEO, preflight, production, watchdog, final verification' },
-  { id: 'pfw-team', name: 'PFW Content Team', companyId: 'pfw', hint: 'SEO, production, deployment and social delivery' },
-  { id: 'shi-team', name: 'SHI Content Team', companyId: 'shi', hint: 'SEO, production, retry, WordPress and image gates' },
+  { id: 'ssg-classes-team', name: 'SSG Classes Team', companyId: 'ssg-classes', route: 'teams', hint: 'SEO, preflight, production, watchdog, final verification' },
+  { id: 'pfw-content-team', name: 'PFW Content Team', companyId: 'pfw', route: 'teams', hint: 'SEO, production, deployment and social delivery' },
+  { id: 'shi-content-team', name: 'SHI Content Team', companyId: 'shi', route: 'teams', hint: 'SEO, production, retry, WordPress and image gates' },
   { id: 'qa', name: 'QA / Quality Control', companyId: null, hint: 'Validation, approvals and release readiness' },
   { id: 'publishing', name: 'Publishing / Delivery', companyId: null, hint: 'WordPress, social and public delivery surfaces' },
   { id: 'automation', name: 'Automation / Infrastructure', companyId: null, hint: 'Schedules, watchdogs and integration health' },
   { id: 'leadership', name: 'Director / Leadership', companyId: null, hint: 'Cross-company orchestration and attention queue' },
 ];
+
+export const CONTENT_TEAM_DEFS = TEAM_DEFS.filter(team => team.companyId);
+
+export function teamForAgentId(agent = {}) {
+  const company = companyForAgent(agent);
+  if (company) return CONTENT_TEAM_DEFS.find(team => team.companyId === company.id)?.id || 'automation';
+  const label = teamForAgent(agent);
+  return TEAM_DEFS.find(team => team.name === label)?.id || 'automation';
+}
+
+export function teamForAgentLabel(agent = {}) {
+  return TEAM_DEFS.find(team => team.id === teamForAgentId(agent))?.name || 'Automation / Infrastructure';
+}
 
 export function normalizeStatus(value) {
   const s = String(value || '').toLowerCase();

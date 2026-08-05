@@ -325,7 +325,7 @@ const DEMO_SNAPSHOT = {
 const DEMO_TEAMS = {
   teams: [
     {
-      id: 'ssg-classes-seo-blog', display_name: 'SSG Blog Team',
+      id: 'ssg-classes-team', display_name: 'SSG Classes Team',
       workers: [
         { id: 'ssg-classes-keyword-research', display_name: 'Keyword Research', status: 'working',
           current_stage: 'keyword-research', current_task_type: 'keyword-research' },

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import TaskCard from '../components/TaskCard.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import { relTime } from '../lib/format.js';
+import { CONTENT_TEAM_DEFS } from '../lib/operations.js';
 
 const COLUMNS = [
   { id: 'INBOX',          label: 'Inbox' },
@@ -15,16 +16,16 @@ const COLUMNS = [
 
 // Maps assignee id → { team, company, parent }
 const WORKER_CONTEXT = {
-  // SSG Blog Team workers (skills under ssg-classes)
-  'ssg-classes-orchestrator':    { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
-  'ssg-classes-keyword-research':{ team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
-  'ssg-classes-content-strategist':{ team: 'SSG Blog Team',      company: 'SSG Classes',  parent: 'ssg-classes' },
-  'ssg-classes-blog-writer':     { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
-  'ssg-classes-hero-image':      { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
-  'ssg-classes-seo-qa':          { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
-  'ssg-classes-editorial-qa':    { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
-  'ssg-classes-blog-publisher':  { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
-  'ssg-classes-reporting':       { team: 'SSG Blog Team',        company: 'SSG Classes',  parent: 'ssg-classes' },
+  // SSG Classes Team workers (skills under ssg-classes)
+  'ssg-classes-orchestrator':    { team: 'SSG Classes Team',     company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-keyword-research':{ team: 'SSG Classes Team',     company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-content-strategist':{ team: 'SSG Classes Team',   company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-blog-writer':     { team: 'SSG Classes Team',     company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-hero-image':      { team: 'SSG Classes Team',     company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-seo-qa':          { team: 'SSG Classes Team',     company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-editorial-qa':    { team: 'SSG Classes Team',     company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-blog-publisher':  { team: 'SSG Classes Team',     company: 'SSG Classes',  parent: 'ssg-classes' },
+  'ssg-classes-reporting':       { team: 'SSG Classes Team',     company: 'SSG Classes',  parent: 'ssg-classes' },
   // PFW Content & Publishing Team (subagents)
   'pfwks-seo-creator':           { team: 'PFW Content Team',     company: 'PFW',          parent: 'picture-framing-brand-lead' },
   'pfwks-hero-generator':        { team: 'PFW Content Team',     company: 'PFW',          parent: 'picture-framing-brand-lead' },
@@ -112,8 +113,7 @@ export default function TasksView({ tasks, onSelect, companyFilter, agents }) {
         </select>
         <select value={teamFilter} onChange={e => setTeamFilter(e.target.value)}>
           <option value="">All teams</option>
-          <option value="SSG Blog Team">SSG Blog Team</option>
-          <option value="PFW Content Team">PFW Content Team</option>
+          {CONTENT_TEAM_DEFS.map(team => <option key={team.id} value={team.name}>{team.name}</option>)}
         </select>
       </div>
 

@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import ConnectionStatus from '../components/ConnectionStatus.jsx';
+import { CONTENT_TEAM_DEFS, teamForAgentId } from '../lib/operations.js';
 
 // Presentation Safe Mode — only these routes are shown in navigation.
-// Hidden (Tasks, Approvals, Reports, Settings, SSG Blog Team, PFW Content
-// Team) remain in the codebase but are omitted from the sidebar and are
+// Hidden legacy routes remain in the codebase but are omitted from the sidebar and are
 // redirected to Overview if opened directly. See PRESENTATION_ROUTES in
 // ModernHQ.jsx for the matching route guard.
 export const PRESENTATION_MODE = true;
@@ -26,19 +26,13 @@ const SECTIONS = PRESENTATION_MODE
   ? ALL_SECTIONS.filter(s => PRESENTATION_SECTION_IDS.includes(s.id))
   : ALL_SECTIONS;
 
-// Specialized teams — rendered as a collapsible group below main nav.
-// Restored to presentation navigation (SSG Blog Team, PFW Content Team).
-const TEAMS = [
-  { id: 'ssg-pipeline', label: 'SSG Blog Team',      icon: '✦', dotColor: '#3b82f6' },
-  { id: 'pfw-pipeline', label: 'PFW Content Team',   icon: '✦', dotColor: '#7c3aed' },
-];
-
 // Phase H: single canonical AI Headquarters entry
 const AI_HQ = { id: 'ai-headquarters', label: 'AI Headquarters', icon: '🏢' };
 
-export default function Sidebar({ active, onNavigate, approvalCount }) {
+export default function Sidebar({ active, onNavigate, approvalCount, agents = [] }) {
+  const teams = CONTENT_TEAM_DEFS.map(team => ({ ...team, count: agents.filter(agent => teamForAgentId(agent) === team.id).length }));
   const [teamsOpen, setTeamsOpen] = useState(true);
-  const isTeamActive = TEAMS.some(t => t.id === active);
+  const isTeamActive = active === 'teams' || teams.some(t => t.id === active);
 
   return (
     <nav className="app-sidebar" style={{
@@ -81,7 +75,7 @@ export default function Sidebar({ active, onNavigate, approvalCount }) {
         })}
 
         {/* ── Specialized Teams group ─────────────────────────────── */}
-        {TEAMS.length > 0 && (
+        {teams.length > 0 && (
         <li style={{ marginTop: 8 }}>
           <div style={{ height: 1, background: 'var(--border)', margin: '4px 8px 6px', opacity: .45 }} />
           <button
@@ -101,13 +95,13 @@ export default function Sidebar({ active, onNavigate, approvalCount }) {
 
           {teamsOpen && (
             <ul style={{ listStyle: 'none', margin: 0, padding: '2px 0 0 8px', display: 'flex', flexDirection: 'column', gap: 1 }}>
-              {TEAMS.map(t => {
-                const isActive = t.id === active;
+              {teams.map(t => {
+                const isActive = active === t.id || active === 'teams';
                 return (
                   <li key={t.id}>
                     <button
                       type="button"
-                      onClick={() => onNavigate(t.id)}
+                      onClick={() => onNavigate(t.route || 'teams')}
                       style={{
                         display: 'flex', alignItems: 'center', gap: 8,
                         width: '100%', padding: '7px 10px',
@@ -119,8 +113,9 @@ export default function Sidebar({ active, onNavigate, approvalCount }) {
                       onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--bg-hover)'; }}
                       onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
                     >
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.dotColor, flexShrink: 0 }} />
-                      <span style={{ flex: 1 }}>{t.label}</span>
+                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.color || '#b48c28', flexShrink: 0 }} />
+                      <span style={{ flex: 1 }}>{t.name}</span>
+                      <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{t.count} agents</span>
                     </button>
                   </li>
                 );

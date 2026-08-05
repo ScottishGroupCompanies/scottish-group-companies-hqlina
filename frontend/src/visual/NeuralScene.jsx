@@ -416,7 +416,7 @@ function Scene({ data, onSelectTarget, onSelectApproval, onSelectVault, preset }
         company="Scottish Stained Glass Classes"
         stages={ssgStages}
         teamData={ssgTeam}
-        onStageClick={w => w && onSelectTarget?.({...w, _team:'SSG Blog Team'})}
+        onStageClick={w => w && onSelectTarget?.({...w, _team:'SSG Classes Team'})}
       />
 
       {/* PFW Team Module */}

@@ -47,7 +47,7 @@ export function useMissionData() {
 
   // Derived convenience values
   const primaryAgents  = (snapshot?.agents  || []).filter(a => a._is_primary !== false && !a.profile_id.startsWith('pfwks-'));
-  const ssgTeam        = teams?.teams?.find(t => t.id === 'ssg-classes-seo-blog');
+  const ssgTeam        = teams?.teams?.find(t => t.id === 'ssg-classes-team' || t.id === 'ssg-classes-seo-blog');
   const pfwTeam        = teams?.teams?.find(t => t.id === 'pfw-content-publishing');
   const summary        = snapshot?.summary  || {};
   const approvals      = snapshot?.approvals?.approvals || [];
