@@ -6,6 +6,7 @@ import './styles/tokens.css';
 import './styles/app.css';
 import './visual/visual.css';
 import './styles/command-center.css';
+import './styles/premium-operations.css';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

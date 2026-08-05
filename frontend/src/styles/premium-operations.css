@@ -1,0 +1,71 @@
+:root {
+  --midnight: #0d2335;
+  --midnight-2: #173b52;
+  --brass: #b48c28;
+  --cream: #f5f1ea;
+  --warm-white: #fffdf8;
+  --ink-soft: #62717b;
+}
+
+body { background: var(--cream); }
+.app-shell { background: radial-gradient(circle at 86% -18%, rgba(180,140,40,.12), transparent 30%), var(--cream); }
+.app-topbar { background: rgba(255,253,248,.9) !important; backdrop-filter: blur(18px); border-bottom-color: rgba(180,140,40,.2) !important; }
+.app-topbar > div:first-child { letter-spacing: -.015em; }
+.app-sidebar { background: linear-gradient(180deg, #102b40 0%, #0b1f30 100%) !important; border-right: 0 !important; color: #eaf1f2; padding: 18px 12px !important; }
+.app-sidebar button { color: #c8d4da !important; border-color: transparent !important; background: transparent !important; }
+.app-sidebar button:hover { background: rgba(255,255,255,.08) !important; color: #fff !important; }
+.app-sidebar li > button[style*="accent-soft"] { background: rgba(180,140,40,.18) !important; color: #f3d889 !important; }
+.app-sidebar .ops-nav-divider { border-color: rgba(255,255,255,.12); }
+.app-content { background: transparent; }
+.app-content > div[style*="border-bottom"] { background: rgba(255,253,248,.72) !important; border-bottom-color: rgba(180,140,40,.18) !important; }
+.ops-page { max-width: 1420px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+.ops-hero { min-height: 190px; border-radius: 24px; padding: 30px 34px; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; color: #f8f3e9; background: radial-gradient(circle at 84% 12%, rgba(180,140,40,.35), transparent 28%), linear-gradient(130deg, var(--midnight), var(--midnight-2)); box-shadow: 0 20px 50px rgba(13,35,53,.18); position: relative; overflow: hidden; }
+.ops-hero:after { content: ''; position: absolute; width: 260px; height: 260px; right: -90px; bottom: -160px; border: 1px solid rgba(240,216,137,.28); border-radius: 50%; box-shadow: 0 0 0 30px rgba(240,216,137,.04), 0 0 0 60px rgba(240,216,137,.03); }
+.ops-hero > * { position: relative; z-index: 1; }
+.ops-hero h2 { margin: 8px 0 10px; max-width: 720px; font-family: var(--font-display); font-size: clamp(28px, 4vw, 48px); line-height: .98; letter-spacing: -.045em; }
+.ops-hero h2 em { color: #efd990; font-style: normal; }
+.ops-hero p { max-width: 560px; margin: 0; color: #bfced4; font-size: 14px; line-height: 1.5; }
+.ops-hero-compact { min-height: 150px; }
+.ops-kicker { color: var(--brass); font-size: 10px; letter-spacing: .16em; text-transform: uppercase; font-weight: 800; }
+.ops-hero .ops-kicker { color: #e8c969; }
+.ops-company-grid, .ops-team-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.ops-company-card, .ops-team-card, .ops-pipeline-card { background: rgba(255,253,248,.9); border: 1px solid rgba(180,140,40,.24); border-radius: 20px; padding: 22px; box-shadow: 0 10px 28px rgba(13,35,53,.08); position: relative; overflow: hidden; }
+.ops-company-card:before, .ops-team-card:before, .ops-pipeline-card:before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--company-color, var(--team-color, var(--brass))); }
+.ops-company-head, .ops-team-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.ops-company-head h3, .ops-team-card h3, .ops-pipeline-card h3 { margin: 7px 0 0; color: var(--midnight); font-family: var(--font-display); font-size: 20px; letter-spacing: -.025em; }
+.ops-team-card-top p { color: var(--ink-soft); margin: 6px 0 0; font-size: 12px; line-height: 1.4; max-width: 390px; }
+.ops-pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 5px 9px; font-size: 10px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; }
+.ops-company-summary { margin: 20px 0 16px; display: flex; align-items: baseline; gap: 8px; padding-bottom: 15px; border-bottom: 1px solid rgba(180,140,40,.2); }
+.ops-company-summary strong { font-family: var(--font-display); font-size: 30px; color: var(--midnight); }
+.ops-company-summary span { color: var(--ink-soft); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; margin-right: 14px; }
+.ops-company-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ops-stat strong { display: block; margin-top: 5px; color: var(--midnight); font-size: 13px; line-height: 1.25; }
+.ops-stat-accent strong { color: var(--brass); }
+.ops-company-foot { border-top: 1px solid rgba(180,140,40,.2); margin-top: 18px; padding-top: 14px; display: grid; gap: 8px; color: var(--ink-soft); font-size: 12px; }
+.ops-company-foot b, .ops-team-details span { color: var(--midnight); margin-right: 7px; }
+.team-metrics { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 8px; margin: 20px 0; padding: 13px; background: #f0ebe2; border-radius: 13px; }
+.ops-team-owner { margin-top: 16px; display:flex; justify-content:space-between; gap:8px; font-size:12px; color:var(--ink-soft); }
+.ops-team-owner strong { color: var(--midnight); }
+.ops-team-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.ops-team-details div { min-width:0; }
+.ops-team-details span { display:block; font-size:10px; text-transform:uppercase; letter-spacing:.08em; color:var(--ink-soft); }
+.ops-team-details strong { display:block; margin-top:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:var(--midnight); }
+.ops-agent-roster { border-top: 1px solid rgba(180,140,40,.2); padding-top: 9px; }
+.ops-agent-row { display: flex; align-items: center; gap: 9px; padding: 8px 0; border-bottom: 1px solid rgba(180,140,40,.12); }
+.ops-agent-row > span:nth-child(2) { flex:1; min-width:0; }
+.ops-agent-row b, .ops-agent-row small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ops-agent-row b { font-size:12px; color:var(--midnight); }
+.ops-agent-row small { color:var(--ink-soft); margin-top:2px; font-size:10px; }
+.ops-agent-dot { width:8px; height:8px; background:var(--brass); border-radius:50%; box-shadow:0 0 0 4px rgba(180,140,40,.12); }
+.ops-empty { padding: 13px; border-radius: 11px; background: #f0ebe2; color: var(--ink-soft); font-size: 12px; line-height:1.45; }
+.ops-team-count { display:flex; align-items:baseline; gap:8px; color:#d8e2e5; }
+.ops-team-count strong { font-family:var(--font-display); color:#f0d784; font-size:46px; }
+.ops-team-count span { text-transform:uppercase; letter-spacing:.1em; font-size:10px; }
+.ops-stage-row { display:flex; gap:6px; margin:16px 0; }
+.ops-stage { flex:1; border:1px solid rgba(180,140,40,.3); border-radius:8px; padding:7px 5px; text-align:center; font-size:10px; color:var(--brass); text-transform:uppercase; letter-spacing:.06em; }
+.ops-pipeline-jobs { display:grid; gap:9px; }
+.ops-pipeline-jobs > div { border-top:1px solid rgba(180,140,40,.16); padding-top:9px; font-size:12px; }
+.ops-pipeline-jobs b, .ops-pipeline-jobs span { display:block; }
+.ops-pipeline-jobs span { margin-top:3px; color:var(--ink-soft); font-size:11px; }
+@media (max-width: 900px) { .ops-company-grid, .ops-team-grid { grid-template-columns: 1fr; } .team-metrics { grid-template-columns: repeat(3,1fr); } .ops-hero { min-height: 170px; padding: 24px; } }
+@media (max-width: 640px) { .app-shell { grid-template-columns: 1fr; grid-template-rows: var(--topbar-h) auto 1fr; grid-template-areas: "topbar" "sidebar" "content"; } .app-sidebar { max-height: 80px; overflow-x:auto; overflow-y:hidden; } .ops-company-grid, .ops-team-details { grid-template-columns:1fr; } .ops-hero { align-items:flex-start; flex-direction:column; } .team-metrics { grid-template-columns: repeat(2,1fr); } }
