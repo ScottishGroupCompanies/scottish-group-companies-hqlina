@@ -63,7 +63,7 @@ export function createOperationsViewModel(input = {}, options = {}) {
       lastKnownGoodAt: reuseLastKnownGood
         ? (lastKnownGood.meta?.generatedAt || lastKnownGood.meta?.lastUpdatedAt || null)
         : (input.meta?.lastKnownGoodAt || null),
-      isLastKnownGood: reuseLastKnownGood,
+      isLastKnownGood: reuseLastKnownGood || input.meta?.isLastKnownGood === true,
     },
     registries: input.registries || {
       organizations: [ORGANIZATION],
