@@ -1,0 +1,94 @@
+const WORKING_STATUSES = Object.freeze(new Set(['working', 'running', 'active', 'in_progress', 'processing', 'executing']));
+const ATTENTION_STATUSES = Object.freeze(new Set([
+  'blocked', 'failed', 'error', 'needs_attention', 'waiting_approval', 'awaiting_approval',
+]));
+const PENDING_APPROVAL_STATUSES = Object.freeze(new Set(['pending', 'requested', 'waiting', 'waiting_approval']));
+
+function normalizedStatus(value) {
+  return String(value || 'unknown').trim().toLowerCase().replace(/[\s-]+/g, '_');
+}
+
+export function getOfficialCompanies(model) {
+  return (model?.registries?.companies || []).filter(company => company.official === true);
+}
+
+export function getTeamsByCompany(model, companyId) {
+  return (model?.registries?.teams || []).filter(team => team.companyId === companyId);
+}
+
+export function getAgentsByCompany(model, companyId) {
+  return (model?.agents || []).filter(agent => agent.companyId === companyId);
+}
+
+export function getAgentsByTeam(model, teamId) {
+  return (model?.agents || []).filter(agent => agent.teamId === teamId);
+}
+
+export function getWorkingAgents(model) {
+  return (model?.agents || []).filter(agent => WORKING_STATUSES.has(normalizedStatus(agent.status)));
+}
+
+export function getAgentsNeedingAttention(model) {
+  return (model?.agents || []).filter(agent => ATTENTION_STATUSES.has(normalizedStatus(agent.status)));
+}
+
+export function getTasksByAgent(model, agentId) {
+  return (model?.tasks || []).filter(task => task.assigneeAgentId === agentId);
+}
+
+export function getPendingApprovals(model) {
+  return (model?.approvals || []).filter(approval => PENDING_APPROVAL_STATUSES.has(normalizedStatus(approval.status)));
+}
+
+export function getAutomationsByCompany(model, companyId) {
+  return (model?.automations || []).filter(automation => automation.companyId === companyId);
+}
+
+function summarizeCosts(records) {
+  const knownCosts = records.filter(record => typeof record.actualCostUsd === 'number' && Number.isFinite(record.actualCostUsd));
+  const knownTokens = records.filter(record => typeof record.tokens === 'number' && Number.isFinite(record.tokens));
+  return Object.freeze({
+    actualCostUsd: knownCosts.length
+      ? knownCosts.reduce((total, record) => total + record.actualCostUsd, 0)
+      : null,
+    tokens: knownTokens.length
+      ? knownTokens.reduce((total, record) => total + record.tokens, 0)
+      : null,
+    recordCount: records.length,
+    knownCostRecordCount: knownCosts.length,
+    unavailableCostRecordCount: records.length - knownCosts.length,
+  });
+}
+
+export function getCompanyCostSummary(model, companyId) {
+  return summarizeCosts((model?.costs || []).filter(record => record.companyId === companyId));
+}
+
+export function getTeamCostSummary(model, teamId) {
+  return summarizeCosts((model?.costs || []).filter(record => record.teamId === teamId));
+}
+
+export function getAgentCostSummary(model, agentId) {
+  return summarizeCosts((model?.costs || []).filter(record => record.agentId === agentId));
+}
+
+export function getRecentActivity(model, limit = 20) {
+  return [...(model?.activity || [])]
+    .sort((left, right) => {
+      const leftTime = Date.parse(left.occurredAt || '') || 0;
+      const rightTime = Date.parse(right.occurredAt || '') || 0;
+      return rightTime - leftTime;
+    })
+    .slice(0, Math.max(0, limit));
+}
+
+export function getSystemFreshness(model) {
+  return Object.freeze({
+    mode: model?.meta?.mode || 'offline',
+    status: model?.meta?.freshnessStatus || 'OFFLINE',
+    generatedAt: model?.meta?.generatedAt || null,
+    lastUpdatedAt: model?.meta?.lastUpdatedAt || null,
+    lastKnownGoodAt: model?.meta?.lastKnownGoodAt || null,
+    isLastKnownGood: model?.meta?.isLastKnownGood === true,
+  });
+}

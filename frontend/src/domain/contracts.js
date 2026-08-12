@@ -26,6 +26,13 @@ export const SNAPSHOT_FRESHNESS = Object.freeze({
   UNAVAILABLE: 'UNAVAILABLE',
 });
 
+export const OPERATIONS_MODES = Object.freeze({
+  LIVE: 'live',
+  STALE: 'stale',
+  OFFLINE: 'offline',
+  DEMO: 'demo',
+});
+
 /** @typedef {{id:string, displayName:string, kind:string}} Organization */
 /** @typedef {{id:string, organizationId:string, displayName:string, shortCode:string, official:boolean, status:string}} Company */
 /** @typedef {{id:string, displayName:string, shortCode:string, classification:string, official:boolean, status:string}} OperationalScope */
@@ -36,7 +43,9 @@ export const SNAPSHOT_FRESHNESS = Object.freeze({
 /** @typedef {{id:string, organizationId:string|null, companyId:string|null, operationalScopeId:string|null, teamId:string, displayName:string, enabled:boolean|null, status:string, schedule:string|null}} Automation */
 /** @typedef {{id:string, organizationId:string|null, companyId:string|null, operationalScopeId:string|null, teamId:string|null, agentId:string|null, taskId:string|null, provider:string|null, model:string|null, actualCostUsd:number|null, tokens:number|null, occurredAt:string|null}} CostRecord */
 /** @typedef {{id:string, organizationId:string|null, companyId:string|null, operationalScopeId:string|null, teamId:string|null, agentId:string|null, taskId:string|null, eventType:string, message:string, status:string, occurredAt:string|null}} ActivityEvent */
-/** @typedef {{schemaVersion:string, generatedAt:string|null, freshnessStatus:string, organization:Organization, companies:Company[], operationalScopes:OperationalScope[], teams:Team[], agents:Agent[], tasks:Task[], approvals:Approval[], automations:Automation[], costs:CostRecord[], activity:ActivityEvent[], systemHealth:object, sourceStatuses:object[]}} OperationsViewModel */
+/** @typedef {{schemaVersion:string, mode:string, generatedAt:string|null, lastUpdatedAt:string|null, lastKnownGoodAt:string|null, isLastKnownGood:boolean, freshnessStatus:string, unresolvedIds:object[]}} OperationsMeta */
+/** @typedef {{organizations:Organization[], companies:Company[], operationalScopes:OperationalScope[], teams:Team[], agents:Agent[]}} OperationsRegistries */
+/** @typedef {{meta:OperationsMeta, registries:OperationsRegistries, organizations:object[], companies:object[], teams:object[], agents:Agent[], tasks:Task[], approvals:Approval[], automations:Automation[], pipelines:object[], contentRuns:object[], costs:CostRecord[], activity:ActivityEvent[], outputs:object[], systemHealth:object}} OperationsViewModel */
 
 function requiredString(value, field) {
   if (typeof value !== 'string' || !value.trim()) {
@@ -202,22 +211,52 @@ export function defineActivityEvent(input) {
   });
 }
 
+function cloneAndFreeze(value) {
+  if (Array.isArray(value)) {
+    return Object.freeze(value.map(cloneAndFreeze));
+  }
+  if (value && typeof value === 'object') {
+    return Object.freeze(Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, cloneAndFreeze(item)]),
+    ));
+  }
+  return value;
+}
+
 export function defineOperationsViewModel(input) {
-  return Object.freeze({
-    schemaVersion: input.schemaVersion || '1.0',
-    generatedAt: input.generatedAt || null,
-    freshnessStatus: input.freshnessStatus || SNAPSHOT_FRESHNESS.UNAVAILABLE,
-    organization: input.organization || null,
-    companies: Object.freeze([...(input.companies || [])]),
-    operationalScopes: Object.freeze([...(input.operationalScopes || [])]),
-    teams: Object.freeze([...(input.teams || [])]),
-    agents: Object.freeze([...(input.agents || [])]),
-    tasks: Object.freeze([...(input.tasks || [])]),
-    approvals: Object.freeze([...(input.approvals || [])]),
-    automations: Object.freeze([...(input.automations || [])]),
-    costs: Object.freeze([...(input.costs || [])]),
-    activity: Object.freeze([...(input.activity || [])]),
-    systemHealth: Object.freeze({ ...(input.systemHealth || {}) }),
-    sourceStatuses: Object.freeze([...(input.sourceStatuses || [])]),
+  const mode = Object.values(OPERATIONS_MODES).includes(input.meta?.mode)
+    ? input.meta.mode
+    : OPERATIONS_MODES.OFFLINE;
+  return cloneAndFreeze({
+    meta: {
+      schemaVersion: input.meta?.schemaVersion || '2.0',
+      mode,
+      generatedAt: input.meta?.generatedAt || null,
+      lastUpdatedAt: input.meta?.lastUpdatedAt || null,
+      lastKnownGoodAt: input.meta?.lastKnownGoodAt || null,
+      isLastKnownGood: input.meta?.isLastKnownGood === true,
+      freshnessStatus: input.meta?.freshnessStatus || SNAPSHOT_FRESHNESS.UNAVAILABLE,
+      unresolvedIds: input.meta?.unresolvedIds || [],
+    },
+    registries: {
+      organizations: input.registries?.organizations || [],
+      companies: input.registries?.companies || [],
+      operationalScopes: input.registries?.operationalScopes || [],
+      teams: input.registries?.teams || [],
+      agents: input.registries?.agents || [],
+    },
+    organizations: input.organizations || [],
+    companies: input.companies || [],
+    teams: input.teams || [],
+    agents: input.agents || [],
+    tasks: input.tasks || [],
+    approvals: input.approvals || [],
+    automations: input.automations || [],
+    pipelines: input.pipelines || [],
+    contentRuns: input.contentRuns || [],
+    costs: input.costs || [],
+    activity: input.activity || [],
+    outputs: input.outputs || [],
+    systemHealth: input.systemHealth || {},
   });
 }
