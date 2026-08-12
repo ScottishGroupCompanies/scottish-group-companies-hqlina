@@ -36,8 +36,16 @@ export function getTasksByAgent(model, agentId) {
   return (model?.tasks || []).filter(task => task.assigneeAgentId === agentId);
 }
 
+export function getTasksByCompany(model, companyId) {
+  return (model?.tasks || []).filter(task => task.companyId === companyId);
+}
+
 export function getPendingApprovals(model) {
   return (model?.approvals || []).filter(approval => PENDING_APPROVAL_STATUSES.has(normalizedStatus(approval.status)));
+}
+
+export function getPendingApprovalsByCompany(model, companyId) {
+  return getPendingApprovals(model).filter(approval => approval.companyId === companyId);
 }
 
 export function getAutomationsByCompany(model, companyId) {
@@ -79,6 +87,12 @@ export function getRecentActivity(model, limit = 20) {
       const rightTime = Date.parse(right.occurredAt || '') || 0;
       return rightTime - leftTime;
     })
+    .slice(0, Math.max(0, limit));
+}
+
+export function getRecentActivityByCompany(model, companyId, limit = 20) {
+  return getRecentActivity(model, Number.MAX_SAFE_INTEGER)
+    .filter(event => event.companyId === companyId)
     .slice(0, Math.max(0, limit));
 }
 

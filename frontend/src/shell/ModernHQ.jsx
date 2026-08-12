@@ -23,6 +23,7 @@ import SSGPipelineTeamView from '../views/SSGPipelineTeamView.jsx';
 import PFWTeamView from '../views/PFWTeamView.jsx';
 import AgentControlView from '../views/AgentControlView.jsx';
 import CommandCenterView from '../views/CommandCenterView.jsx';
+import { OperationsProvider } from '../app/OperationsProvider.js';
 import { CompaniesView, TeamsView, ContentPipelineView } from '../views/OperationsViews.jsx';
 import { operationalStatus, agentUsageSummary } from '../lib/operations.js';
 import { lazy, Suspense } from 'react';
@@ -41,7 +42,7 @@ export default function ModernHQ() {
   const data = useHQData();
   const {
     agents, tasks, activity, approvals, metrics, automation,
-    companies, aiTasks, cronHealth, outputs, usage, usageLedger, tasksByDay, dbAvailable, apiOnline,
+    companies, aiTasks, outputs, usage, usageLedger, tasksByDay, dbAvailable, apiOnline,
     lastPoll, refresh, summary, freshnessStatus, snapshotGeneratedAt,
   } = data;
 
@@ -71,6 +72,17 @@ export default function ModernHQ() {
       setCompanyFilter(id);
       saveCompanyFilter(id);
     }
+  }
+
+  // Temporary compatibility bridge: the legacy inspector still expects the
+  // old agent field names. Remove when Agents/Inspector migrate to the model.
+  function selectCanonicalAgent(agent) {
+    setSelectedAgent({
+      ...agent,
+      profile_id: agent.id,
+      display_name: agent.displayName,
+      current_status: String(agent.status || 'unknown').toUpperCase(),
+    });
   }
 
   /* Detail data for the inspector */
@@ -128,24 +140,12 @@ export default function ModernHQ() {
 
         <div style={{ padding: 20 }}>
           {section === 'command-center' && (
-            <CommandCenterView
-              agents={agents}
-              tasks={tasks}
-              activity={activity}
-              approvals={approvals}
-              automation={automation}
-              companies={companies}
-              usage={usage}
-              cronHealth={cronHealth}
-              outputs={outputs}
-              tasksByDay={tasksByDay}
-              apiOnline={apiOnline}
-              dbAvailable={dbAvailable}
-              lastPoll={lastPoll}
-              onNavigate={setSection}
-              onSelectAgent={setSelectedAgent}
-              refresh={refresh}
-            />
+            <OperationsProvider>
+              <CommandCenterView
+                onNavigate={setSection}
+                onSelectAgent={selectCanonicalAgent}
+              />
+            </OperationsProvider>
           )}
           {section === 'overview' && (
             <OverviewView
