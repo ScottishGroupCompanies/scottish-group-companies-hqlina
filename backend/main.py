@@ -114,6 +114,7 @@ def require_cf_auth(cf_access_jwt_assertion: Optional[str] = Header(None)):
     return claims
 
 from fastapi.middleware.cors import CORSMiddleware
+from canonical_snapshot import default_snapshot
 
 HOME        = Path.home()
 KANBAN_DB   = HOME / ".hermes" / "kanban.db"
@@ -2097,7 +2098,7 @@ def get_outputs_by_task(task_id: str):
 
 # ── Consolidated HQ snapshot (used by external tools) ───────────────────
 
-@app.get("/api/hq/snapshot")
+@app.get("/api/hq/legacy-snapshot", include_in_schema=False)
 def get_hq_snapshot():
     """
     Single-call normalized snapshot of the whole HQ state.
@@ -2486,6 +2487,12 @@ def get_hq_snapshot():
         "outputs":             outputs,
         "data_source_health":  data_source_health,
     }
+
+
+@app.get("/api/hq/snapshot")
+def get_canonical_hq_snapshot():
+    """Canonical read-only snapshot consumed by OperationsProvider."""
+    return default_snapshot()
 
 
 
