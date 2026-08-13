@@ -1,13 +1,13 @@
 """
-Scottish Group Companies HQ — Read-Only Backend Adapter v2
-Binds exclusively to 127.0.0.1. Never writes to kanban.db.
+Scottish Group Companies HQ — Backend Adapter v2
+Binds exclusively to 127.0.0.1. Writes are limited to authenticated control boundaries.
 """
 import json, os, re, sqlite3, subprocess, time, urllib.request, urllib.error
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI, HTTPException, Header, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Header, Request, Response
 
 # ── CF Access JWT validation (Phase G.4) — full RS256 via PyJWT ──────────────
 # When Cloudflare Access is configured, the backend validates Cf-Access-Jwt-Assertion
@@ -115,12 +115,22 @@ def require_cf_auth(cf_access_jwt_assertion: Optional[str] = Header(None)):
 
 from fastapi.middleware.cors import CORSMiddleware
 from canonical_snapshot import default_snapshot
+from control_plane import (
+    AGENT_ID as KEYWORD_RESEARCH_AGENT_ID,
+    ControlPlaneError,
+    KeywordResearchRequest,
+    create_keyword_research_task,
+)
+from pydantic import BaseModel, ConfigDict, Field
 
 HOME        = Path.home()
 KANBAN_DB   = HOME / ".hermes" / "kanban.db"
 OFFICE_META = HOME / ".hermes" / "sgc-workspace" / "_office" / "office-metadata.json"
 CRON_JOBS   = HOME / ".hermes" / "cron" / "jobs.json"
 SGC_WS      = HOME / ".hermes" / "sgc-workspace"
+HERMES_ROOT = HOME / ".hermes" / "hermes-agent"
+KEYWORD_RESEARCH_PROFILE = HOME / ".hermes" / "profiles" / KEYWORD_RESEARCH_AGENT_ID
+KEYWORD_RESEARCH_WORKSPACE = SGC_WS / "scottish-stained-glass" / "classes" / "keyword-research"
 
 SGC_PROFILES = {
     "sgc-director","ssg-brand-lead","ssg-church-restoration","ssg-classes",
@@ -248,9 +258,14 @@ app.add_middleware(CORSMiddleware,
     allow_credentials=False,
 )
 
-# Local-only auth: a fixed token loaded from ~/.hermes/.env (HQ_LOCAL_TOKEN=...).
+# Local-only auth: a fixed token loaded from the process environment or
+# ~/.hermes/.env (HQ_LOCAL_TOKEN=...). Environment injection supports ephemeral
+# local validation without persisting a credential.
 # If unset, write endpoints refuse to run — frontend sees a clean 401/503.
 def _local_token() -> Optional[str]:
+    environment_token = os.environ.get("HQ_LOCAL_TOKEN", "").strip()
+    if environment_token:
+        return environment_token
     p = HOME / ".hermes" / ".env"
     if not p.exists(): return None
     try:
@@ -1643,6 +1658,41 @@ def brain_graph(company: Optional[str] = None):
 
 
 # ── Write endpoints (local-only, requires HQ_LOCAL_TOKEN) ─────────────────
+
+class KeywordResearchAction(BaseModel):
+    """The complete public payload for the single approved Phase 8C.1 action."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    agent_id: str = Field(min_length=1, max_length=64)
+    topic: str = Field(min_length=1, max_length=160)
+    research_context: Optional[str] = Field(default=None, max_length=500)
+
+
+@app.post("/api/control/keyword-research")
+def request_keyword_research(
+    payload: KeywordResearchAction,
+    idempotency_key: str = Header(..., alias="Idempotency-Key"),
+    x_local_token: Optional[str] = Header(None),
+    _claims: dict = Depends(require_cf_auth),
+):
+    """Create one allowlisted Hermes keyword-research task; never dispatch it."""
+    _require_local(x_local_token)
+    try:
+        return create_keyword_research_task(
+            KeywordResearchRequest(
+                agent_id=payload.agent_id,
+                topic=payload.topic,
+                research_context=payload.research_context,
+            ),
+            idempotency_key,
+            db_path=KANBAN_DB,
+            profile_dir=KEYWORD_RESEARCH_PROFILE,
+            workspace_dir=KEYWORD_RESEARCH_WORKSPACE,
+            hermes_root=HERMES_ROOT,
+        )
+    except ControlPlaneError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
 
 def _new_task_id(prefix: str = "hq") -> str:
     return f"{prefix}-{int(time.time())}-{int.from_bytes(os.urandom(2), 'big'):x}"
