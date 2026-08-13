@@ -12,6 +12,8 @@ from typing import Any
 SCHEMA_VERSION = "2.0"
 ACTIVE_TASK_STATES = {"running", "working", "in_progress", "blocked", "failed"}
 APPROVAL_KINDS = {"awaiting_approval", "approval_required", "karel_review"}
+FAILED_RUN_OUTCOMES = {"crashed", "timed_out", "spawn_failed", "gave_up", "failed"}
+HEARTBEAT_STALE_SECONDS = 15 * 60
 SECRET_KEY = re.compile(r"(?:authorization|cookie|password|secret|token|api[_-]?key|prompt|body|result)", re.I)
 
 IDENTITIES = {
@@ -64,6 +66,24 @@ def _status(value: Any) -> str:
     return {"running": "working", "in_progress": "working", "awaiting_approval": "waiting_approval"}.get(raw, raw)
 
 
+def _runtime_status(task: dict, run: dict | None, now: datetime) -> tuple[str, Any]:
+    source_status = str(task.get("status") or "").lower()
+    heartbeat = task.get("last_heartbeat_at") or (run or {}).get("last_heartbeat_at")
+    started = task.get("started_at") or (run or {}).get("started_at")
+    if source_status == "running":
+        observed_at = heartbeat or started
+        try:
+            recent = observed_at is not None and now.timestamp() - float(observed_at) <= HEARTBEAT_STALE_SECONDS
+        except (TypeError, ValueError, OverflowError):
+            recent = False
+        return ("working" if recent else "unknown", heartbeat or started)
+    if source_status == "review":
+        return "waiting_approval", heartbeat or started
+    if run and run.get("outcome") in FAILED_RUN_OUTCOMES and source_status not in {"done", "archived"}:
+        return "failed", heartbeat or run.get("ended_at") or started
+    return source_status, heartbeat or started
+
+
 def _safe_id(prefix: str, value: Any) -> str:
     return f"{prefix}-{hashlib.sha256(str(value).encode()).hexdigest()[:16]}"
 
@@ -109,6 +129,13 @@ def read_local_sources(*, kanban_db: Path, cron_jobs: Path, cron_output: Path,
         "FROM task_events e JOIN tasks t ON t.id=e.task_id "
         "WHERE t.title NOT LIKE 'DUMMY%' ORDER BY e.created_at DESC LIMIT 500",
     )
+    runs = _read_sqlite(
+        kanban_db,
+        "SELECT r.id,r.task_id,r.profile,r.step_key,r.status,r.last_heartbeat_at,"
+        "r.started_at,r.ended_at,r.outcome,t.title,t.assignee,t.status AS task_status,t.block_kind "
+        "FROM task_runs r JOIN tasks t ON t.id=r.task_id "
+        "WHERE t.title NOT LIKE 'DUMMY%' ORDER BY r.started_at DESC,r.id DESC LIMIT 500",
+    )
     costs = _read_sqlite(
         ledger_db,
         "SELECT timestamp,business_unit,team_id,agent_id,policy_id,task_type,provider,actual_model,"
@@ -141,7 +168,7 @@ def read_local_sources(*, kanban_db: Path, cron_jobs: Path, cron_output: Path,
                     workflows.append(state)
             except (OSError, json.JSONDecodeError):
                 continue
-    return {"tasks": tasks, "events": events, "costs": costs, "automations": observed_jobs if jobs is not None else None, "workflows": workflows}
+    return {"tasks": tasks, "runs": runs, "events": events, "costs": costs, "automations": observed_jobs if jobs is not None else None, "workflows": workflows}
 
 
 def _owner_fields(identity: dict[str, Any] | None) -> dict:
@@ -165,6 +192,7 @@ def build_canonical_snapshot(source: dict[str, Any], *, now: datetime | None = N
     generated_at = now.astimezone(timezone.utc).isoformat()
     unresolved = []
     raw_tasks = source.get("tasks") if isinstance(source.get("tasks"), list) else []
+    raw_runs = source.get("runs") if isinstance(source.get("runs"), list) else []
     raw_events = source.get("events") if isinstance(source.get("events"), list) else []
     raw_costs = source.get("costs") if isinstance(source.get("costs"), list) else []
     raw_automations = source.get("automations") if isinstance(source.get("automations"), list) else []
@@ -173,14 +201,24 @@ def build_canonical_snapshot(source: dict[str, Any], *, now: datetime | None = N
     tasks = []
     task_by_id = {}
     observations = {}
+    latest_run_by_task = {}
+    for raw in raw_runs:
+        if not isinstance(raw, dict) or raw.get("id") is None or not raw.get("task_id"):
+            unresolved.append({"collection": "runs", "id": None, "reason": "malformed_source_record"})
+            continue
+        task_id = str(raw["task_id"])
+        if task_id not in latest_run_by_task:
+            latest_run_by_task[task_id] = raw
     for raw in raw_tasks:
         if not isinstance(raw, dict) or not raw.get("id"):
             unresolved.append({"collection": "tasks", "id": None, "reason": "malformed_source_record"})
             continue
         identity = _identity(raw.get("assignee"))
+        latest_run = latest_run_by_task.get(str(raw["id"]))
+        runtime_status, last_observed_at = _runtime_status(raw, latest_run, now)
         item = {
             "id": str(raw["id"]), "title": str(raw.get("title") or "Untitled task")[:240],
-            "status": _status(raw.get("status")), "taskType": raw.get("task_type"),
+            "status": _status(runtime_status), "taskType": raw.get("task_type"),
             "workflowId": raw.get("workflow_template_id"), "workflowStage": raw.get("current_step_key"),
             "assigneeAgentId": identity.get("agentId") if identity else None,
             **_owner_fields(identity),
@@ -189,25 +227,28 @@ def build_canonical_snapshot(source: dict[str, Any], *, now: datetime | None = N
         task_by_id[item["id"]] = item
         if not identity:
             unresolved.append({"collection": "tasks", "id": item["id"], "reason": "unknown_owner"})
-        if identity and identity.get("agentId") and str(raw.get("status") or "").lower() in ACTIVE_TASK_STATES:
+        if identity and identity.get("agentId") and runtime_status in ACTIVE_TASK_STATES | {"waiting_approval", "unknown"}:
             previous = observations.get(identity["agentId"])
-            stamp = raw.get("last_heartbeat_at") or raw.get("started_at") or raw.get("created_at") or 0
+            stamp = last_observed_at or raw.get("created_at") or 0
             if not previous or stamp > previous[0]:
-                observations[identity["agentId"]] = (stamp, raw, identity)
+                observations[identity["agentId"]] = (stamp, raw, identity, runtime_status, last_observed_at)
 
     agents = []
-    for _, raw, identity in observations.values():
+    for _, raw, identity, runtime_status, last_activity in observations.values():
         agents.append({
             "id": identity["agentId"], "displayName": identity["displayName"], "kind": identity["kind"],
-            "status": _status(raw.get("status")), "state": _status(raw.get("status")),
+            "status": _status(runtime_status), "state": _status(runtime_status),
             "currentTaskId": str(raw.get("id")), "currentTaskTitle": str(raw.get("title") or "")[:240] or None,
-            "lastActivity": _iso(raw.get("last_heartbeat_at") or raw.get("started_at")),
+            "lastActivity": _iso(last_activity),
             **_owner_fields(identity),
         })
 
     approvals = []
     for raw in raw_tasks:
-        if not isinstance(raw, dict) or raw.get("block_kind") not in APPROVAL_KINDS or str(raw.get("status")).lower() != "blocked":
+        if not isinstance(raw, dict):
+            continue
+        source_status = str(raw.get("status") or "").lower()
+        if not (source_status == "review" or (source_status == "blocked" and raw.get("block_kind") in APPROVAL_KINDS)):
             continue
         task = task_by_id.get(str(raw.get("id")))
         if not task or not task.get("teamId"):
@@ -292,6 +333,7 @@ def build_canonical_snapshot(source: dict[str, Any], *, now: datetime | None = N
 
     source_statuses = [
         _source_status("kanban_tasks", source.get("tasks"), generated_at),
+        _source_status("kanban_runs", source.get("runs"), generated_at),
         _source_status("kanban_events", source.get("events"), generated_at),
         _source_status("cron_observations", source.get("automations"), generated_at),
         _source_status("openrouter_ledger", source.get("costs"), generated_at),
