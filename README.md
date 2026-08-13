@@ -16,6 +16,10 @@ Live operations dashboard for Scottish Group Companies AI agents, workflows, and
 - **API**: Vercel Functions (deployed from `api/`)
 - **Deployment**: GitHub → Vercel (automatic)
 - **Data**: Static configuration snapshots
+- **Operations reads**: canonical snapshot → canonical `OperationsProvider`
+- **Browser control**: Supabase Auth → server authorization and `control_policy` → Hermes Kanban → runtime telemetry → canonical `OperationsProvider`
+
+The sole browser-executable control is read-only keyword research for `ssg-classes-keyword-research`. Publishing, email, messaging, deployment, and external-write capabilities are not available through the HQ control plane.
 
 ## Endpoints
 

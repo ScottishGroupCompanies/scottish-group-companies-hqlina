@@ -1,5 +1,7 @@
 # Phase HQ-LIVE-CONTROL — Deployment Report
 
+> **Historical report.** The `HQ_COMMAND_TOKEN` and `/api/admin/commands` architecture described below was retired in Phase 9B. Current HQ control uses Supabase Auth, server-side operator authorization and policy, Hermes Kanban, runtime telemetry, and the canonical `OperationsProvider`. Do not follow the legacy command-queue setup instructions in this report.
+
 ## Status: ✅ Ready for Review (Pending KV Setup)
 
 ### Branch

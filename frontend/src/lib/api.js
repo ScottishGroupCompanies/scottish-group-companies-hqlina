@@ -5,7 +5,7 @@
  * Uses centralized API_BASE from utils/api.js
  */
 
-import { API_BASE, apiFetch, apiFetchJSON } from '../utils/api.js';
+import { apiFetch, apiFetchJSON } from '../utils/api.js';
 
 async function get(path, opts = {}) {
   return apiFetchJSON(path, { signal: opts.signal });
@@ -57,45 +57,6 @@ export const Api = {
   openrouterUnattributed: () => safeGet('/openrouter/unattributed'),
   openrouterLedger:       (limit = 200) => safeGet(`/openrouter/ledger?limit=${limit}`),
 };
-
-/**
- * Stub for operational actions (Pause / Resume / Cancel / Retry / Assign).
- * Wires to the canonical FastAPI POST /api/agents/{id}/{action} which records
- * a `command` task_event in kanban.db so the dispatcher can react.
- */
-export async function performAgentAction(agentId, action, payload) {
-  try {
-    const res = await apiFetch(`/agents/${encodeURIComponent(agentId)}/${encodeURIComponent(action)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload || {}),
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      return { ok: false, reason: json.detail || `Backend returned ${res.status}`, detail: json };
-    }
-    return { ok: true, action, task_id: json.task_id, detail: json.detail };
-  } catch (e) {
-    return { ok: false, reason: e.message, detail: 'Network error calling backend' };
-  }
-}
-
-export async function createTask(payload) {
-  try {
-    const res = await apiFetch('/tasks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      return { ok: false, reason: json.detail || `Backend returned ${res.status}`, detail: json };
-    }
-    return { ok: true, task: json };
-  } catch (e) {
-    return { ok: false, reason: e.message, detail: 'Network error calling backend' };
-  }
-}
 
 export async function getOutputsForTask(taskId) {
   try {
