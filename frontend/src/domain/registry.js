@@ -38,6 +38,14 @@ export const AGENTS = Object.freeze([
   defineAgent({ id: 'pfw-meta-publisher', operationalScopeId: 'pfw', teamId: 'pfw-content-team', displayName: 'Meta Publishing Integration', kind: AGENT_KINDS.SERVICE_INTEGRATION }),
   defineAgent({ id: 'sgc-operations-owner', organizationId: 'sgc', teamId: 'sgc-leadership', displayName: 'SGC Operations Owner', kind: AGENT_KINDS.HUMAN_OPERATOR, executable: false }),
   defineAgent({ id: 'ssg-editorial-review-stage', organizationId: 'sgc', companyId: 'ssg', teamId: 'ssg-classes', displayName: 'Editorial Review', kind: AGENT_KINDS.WORKFLOW_STAGE, executable: false }),
+  defineAgent({ id: 'ssg-classes-keyword-research', organizationId: 'sgc', companyId: 'ssg', teamId: 'ssg-classes', displayName: 'SSG Keyword Research', kind: AGENT_KINDS.PIPELINE_WORKER }),
+  defineAgent({ id: 'ssg-classes-blog-writer', organizationId: 'sgc', companyId: 'ssg', teamId: 'ssg-classes', displayName: 'SSG Blog Writer', kind: AGENT_KINDS.PIPELINE_WORKER }),
+  defineAgent({ id: 'swt-brand-lead', organizationId: 'sgc', companyId: 'swt', teamId: 'swt-operations', displayName: 'SWT Brand Lead', kind: AGENT_KINDS.PRIMARY }),
+  defineAgent({ id: 'shi-brand-lead', organizationId: 'sgc', companyId: 'shi', teamId: 'shi-content-team', displayName: 'SHI Brand Lead', kind: AGENT_KINDS.PRIMARY }),
+  defineAgent({ id: 'ssg-classes-hero-image', organizationId: 'sgc', companyId: 'ssg', teamId: 'ssg-classes', displayName: 'SSG Visual Producer', kind: AGENT_KINDS.PIPELINE_WORKER }),
+  defineAgent({ id: 'ssg-classes-seo-qa', organizationId: 'sgc', companyId: 'ssg', teamId: 'ssg-classes', displayName: 'SSG SEO QA', kind: AGENT_KINDS.PIPELINE_WORKER }),
+  defineAgent({ id: 'swt-content-agent', organizationId: 'sgc', companyId: 'swt', teamId: 'swt-operations', displayName: 'SWT Content Agent', kind: AGENT_KINDS.PIPELINE_WORKER }),
+  defineAgent({ id: 'shi-operations-agent', organizationId: 'sgc', companyId: 'shi', teamId: 'shi-content-team', displayName: 'SHI Operations Agent', kind: AGENT_KINDS.PIPELINE_WORKER }),
 ]);
 
 export const LEGACY_TEAM_IDS = Object.freeze({

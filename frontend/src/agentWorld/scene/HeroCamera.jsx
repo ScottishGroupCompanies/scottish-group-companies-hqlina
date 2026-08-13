@@ -1,0 +1,8 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
+import * as THREE from 'three';
+import { HERO_CAMERA, WORLD_LAYOUT } from './worldLayout.js';
+
+const vector=value=>new THREE.Vector3(value.x,value.y,value.z);
+export default function HeroCamera({focusZoneId,selectedZoneId,attentionOnly}){const{camera}=useThree();const controls=useRef();const heroPosition=useMemo(()=>vector(HERO_CAMERA.position),[]);const heroTarget=useMemo(()=>vector(HERO_CAMERA.target),[]);const desiredTarget=useMemo(()=>{if(attentionOnly)return new THREE.Vector3(4.3,.55,3.0);const zone=WORLD_LAYOUT[selectedZoneId||focusZoneId];return zone?vector(zone.position):heroTarget.clone();},[attentionOnly,focusZoneId,heroTarget,selectedZoneId]);useEffect(()=>{camera.fov=HERO_CAMERA.fov;camera.updateProjectionMatrix();if(!focusZoneId&&!selectedZoneId&&!attentionOnly){camera.position.copy(heroPosition);camera.lookAt(heroTarget);if(controls.current){controls.current.target.copy(heroTarget);controls.current.update();}}},[attentionOnly,camera,focusZoneId,heroPosition,heroTarget,selectedZoneId]);useFrame((_,delta)=>{if(!controls.current)return;controls.current.target.lerp(desiredTarget,Math.min(1,delta*2.4));controls.current.update();});return <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={.065} enablePan panSpeed={.45} rotateSpeed={.35} zoomSpeed={.55} minDistance={HERO_CAMERA.minDistance} maxDistance={HERO_CAMERA.maxDistance} minPolarAngle={.62} maxPolarAngle={1.12} minAzimuthAngle={-.95} maxAzimuthAngle={.95}/>;}

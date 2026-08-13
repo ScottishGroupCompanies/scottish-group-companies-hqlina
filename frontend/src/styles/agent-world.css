@@ -1,0 +1,57 @@
+.agent-world-page { height: calc(100dvh - 74px); min-height: 660px; padding: 12px; color: #f3edf0; }
+.agent-world-stage { position: relative; width: 100%; height: 100%; min-height: 630px; overflow: hidden; border: 1px solid rgba(203,174,190,.2); border-radius: 24px; background: #081522; box-shadow: 0 28px 72px rgba(21,22,37,.23); isolation: isolate; }
+.agent-world-scene { position: absolute; inset: 0; }
+.agent-world-scene canvas { display: block; width: 100% !important; height: 100% !important; touch-action: none; }
+.agent-world-scene__hint { position: absolute; right: 20px; bottom: 46px; color: rgba(214,224,228,.55); font-size: 9px; letter-spacing: .04em; pointer-events: none; }
+.agent-world-a11y-agents { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap; }
+.agent-world-hud { position: absolute; z-index: 10; top: 18px; left: 20px; right: 20px; display: flex; align-items: center; justify-content: space-between; gap: 20px; pointer-events: none; }
+.agent-world-title, .agent-world-summary, .agent-world-controls, .agent-world-notice, .agent-world-detail, .agent-world-offline, .agent-world-empty { border: 1px solid rgba(232,210,220,.15); background: rgba(8,21,34,.76); box-shadow: 0 14px 40px rgba(0,0,0,.18); backdrop-filter: blur(18px); }
+.agent-world-title { padding: 10px 14px; border-radius: 13px; }
+.agent-world-title span { color: #cfa4b6; font-size: 8px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.agent-world-title h2 { margin: 2px 0 0; color: #f5eef1; font: 650 23px/1 var(--font-display); letter-spacing: -.035em; }
+.agent-world-summary { display: flex; align-items: center; gap: 16px; padding: 8px 10px 8px 14px; border-radius: 13px; pointer-events: auto; }
+.agent-world-summary > div { min-width: 48px; }
+.agent-world-summary strong, .agent-world-summary span { display: block; }
+.agent-world-summary strong { color: #f5eef1; font: 650 17px/1 var(--font-display); }
+.agent-world-summary span { margin-top: 4px; color: #879fab; font-size: 7px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.agent-world-summary button, .agent-world-controls button, .agent-world-detail button, .agent-world-plaque { border: 1px solid rgba(225,195,208,.17); border-radius: 8px; background: rgba(255,255,255,.055); color: #dce5e7; cursor: pointer; }
+.agent-world-summary button { padding: 7px 10px; font-size: 9px; }
+.agent-world-controls { position: absolute; z-index: 10; top: 92px; left: 20px; right: 20px; display: flex; align-items: center; flex-wrap: wrap; gap: 11px; padding: 8px 10px; border-radius: 12px; }
+.agent-world-filter-group { display: flex; align-items: center; gap: 3px; }
+.agent-world-filter-group > span { margin-right: 4px; color: #78919d; font-size: 7px; font-weight: 800; letter-spacing: .11em; text-transform: uppercase; }
+.agent-world-controls button { padding: 5px 8px; border-color: transparent; background: transparent; color: #9cafb7; font-size: 8px; }
+.agent-world-controls button:hover, .agent-world-controls button.is-selected { border-color: rgba(217,174,194,.22); background: rgba(174,119,146,.18); color: #f2dfe7; }
+.agent-world-attention { margin-left: auto; }
+.agent-world-compatibility-toggle { display: flex; align-items: center; gap: 5px; color: #b39bac; font-size: 8px; font-weight: 700; }
+.agent-world-compatibility-toggle input { accent-color: #a77791; }
+.agent-world-notice { position: absolute; z-index: 11; left: 20px; bottom: 42px; display: flex; align-items: center; gap: 9px; max-width: min(520px,calc(100% - 40px)); padding: 8px 10px; border-radius: 10px; color: #aebdc3; font-size: 9px; }
+.agent-world-notice strong { color: #d7a7ba; font-size: 8px; letter-spacing: .11em; text-transform: uppercase; }
+.agent-world-notice small { overflow: hidden; color: #d27a86; text-overflow: ellipsis; white-space: nowrap; }
+.agent-world-detail { position: absolute; z-index: 15; top: 146px; right: 20px; width: min(310px,calc(100% - 40px)); max-height: calc(100% - 205px); overflow: auto; padding: 19px; border-color: rgba(232,196,213,.22); border-radius: 16px; background: linear-gradient(145deg,rgba(21,39,52,.94),rgba(10,25,37,.88)); box-shadow: 0 24px 64px rgba(0,0,0,.34),inset 0 1px rgba(255,255,255,.05); animation: agent-world-detail-in .22s ease-out both; }
+@keyframes agent-world-detail-in { from { opacity:0; transform:translateX(12px); } }
+.agent-world-detail header { display: flex; justify-content: space-between; gap: 10px; padding-bottom: 13px; border-bottom: 1px solid rgba(226,199,210,.12); }
+.agent-world-detail header span { color: #d5a2b5; font-size: 8px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.agent-world-detail h3 { margin: 5px 0; color: #f7eff2; font: 650 22px/1.08 var(--font-display); letter-spacing:-.025em; }
+.agent-world-detail header p { margin: 0; color: #8198a3; font-size: 8px; text-transform: capitalize; }
+.agent-world-detail header button { width: 28px; height: 28px; font-size: 17px; }
+.agent-world-detail dl { margin: 10px 0; }
+.agent-world-detail dl > div { padding: 7px 0; }
+.agent-world-detail dl > div:nth-child(3) { margin:7px -8px 2px; padding:10px 8px; border-radius:9px; background:rgba(184,138,160,.08); }
+.agent-world-detail dt { color: #738b96; font-size: 7px; letter-spacing: .09em; text-transform: uppercase; }
+.agent-world-detail dd { margin: 3px 0 0; color: #dce4e6; font-size: 9px; line-height: 1.4; }
+.agent-world-detail dd small { display: block; color: #718893; }
+.agent-world-detail__warning { padding: 8px; border-left: 2px solid #cb7280; background: rgba(203,114,128,.08); color: #e6c2c8; font-size: 8px; }
+.agent-world-detail footer { display: grid; grid-template-columns: repeat(3,1fr); gap: 5px; margin-top: 12px; }
+.agent-world-detail footer button { padding: 6px 3px; font-size: 8px; }
+.agent-world-offline, .agent-world-empty { position: absolute; z-index: 12; left: 50%; bottom: 74px; display: grid; gap: 3px; padding: 10px 14px; transform: translateX(-50%); border-radius: 10px; color: #e7dbe0; text-align: center; }
+.agent-world-offline span, .agent-world-empty { color: #91a5ad; font-size: 9px; }
+.agent-world-plaque { padding: 3px 7px; border-radius: 6px; background: rgba(9,23,35,.75); color: #d9e1e3; font-size: 7px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+.agent-world-nameplate { min-width: 100px; padding: 5px 7px; border: 1px solid rgba(225,194,208,.2); border-radius: 7px; background: rgba(7,18,29,.86); color: #f0e7eb; text-align: center; white-space: nowrap; }
+.agent-world-nameplate strong, .agent-world-nameplate span { display:block; }
+.agent-world-nameplate strong { font-size:8px; }.agent-world-nameplate span { margin-top:2px; color:#9cb0b8; font-size:6px; text-transform:uppercase; }
+.agent-world-legend { position: absolute; z-index: 10; right: 20px; bottom: 14px; display: flex; align-items: center; gap: 10px; color: #7f969f; font-size: 7px; pointer-events: none; }
+.agent-world-legend span { display: inline-flex; align-items: center; gap: 4px; }.agent-world-legend i { width:5px;height:5px;border-radius:50%;background:#8094a2; }
+.agent-world-legend__working i { background:#79b69e; }.agent-world-legend__waiting_approval i { background:#cf8fa8; }.agent-world-legend__blocked i,.agent-world-legend__failed i { background:#d16f7c; }
+.agent-world-legend small { margin-left: 7px; }
+@media(max-width:900px){.agent-world-page{height:auto;min-height:720px;padding:8px}.agent-world-stage{height:calc(100dvh - 82px);min-height:700px;border-radius:17px}.agent-world-hud{top:12px;left:12px;right:12px}.agent-world-summary>div{display:none}.agent-world-controls{top:78px;left:12px;right:12px;max-height:82px;overflow:auto}.agent-world-attention{margin-left:0}.agent-world-detail{top:180px;right:12px}.agent-world-legend{display:none}.agent-world-scene__hint{display:none}}
+@media(prefers-reduced-motion:reduce){.agent-world-detail{animation:none}}

@@ -12,7 +12,7 @@ function isOk(...vals) {
   return vals.some(v => v !== null && v !== undefined);
 }
 
-export function useHQData() {
+export function useHQData({ enabled = true } = {}) {
   const [agents,     setAgents]     = useState([]);
   const [tasks,      setTasks]      = useState([]);
   const [activity,   setActivity]   = useState([]);
@@ -85,12 +85,13 @@ export function useHQData() {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return undefined;
     poll();
     timerRef.current = setInterval(poll, POLL_MS);
     return () => clearInterval(timerRef.current);
-  }, [poll]);
+  }, [enabled, poll]);
 
-  const refresh = useCallback(() => { poll(); }, [poll]);
+  const refresh = useCallback(() => { if (enabled) poll(); }, [enabled, poll]);
 
   /* Derived values */
   const summary = useMemo(() => {

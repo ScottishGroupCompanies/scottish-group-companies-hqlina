@@ -8,6 +8,7 @@ export const PRESENTATION_MODE = true;
 
 const ALL_SECTIONS = [
   { id: 'command-center',   label: 'Command Center', group: 'Command' },
+  { id: 'agent-world',      label: 'Agent World', group: 'Command' },
   { id: 'agents',           label: 'Agents', group: 'Command' },
   { id: 'tasks',            label: 'Tasks', group: 'Command' },
   { id: 'approvals',        label: 'Approvals', group: 'Command' },
@@ -19,7 +20,7 @@ const ALL_SECTIONS = [
   { id: 'activity',         label: 'Activity', group: 'Intelligence' },
 ];
 
-const PRESENTATION_SECTION_IDS = ['command-center', 'overview', 'companies', 'teams', 'agents', 'tasks', 'automations', 'content-pipeline', 'approvals', 'models', 'activity'];
+const PRESENTATION_SECTION_IDS = ['command-center', 'agent-world', 'overview', 'companies', 'teams', 'agents', 'tasks', 'automations', 'content-pipeline', 'approvals', 'models', 'activity'];
 
 const SECTIONS = PRESENTATION_MODE
   ? ALL_SECTIONS.filter(s => PRESENTATION_SECTION_IDS.includes(s.id))

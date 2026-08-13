@@ -23,6 +23,7 @@ import SSGPipelineTeamView from '../views/SSGPipelineTeamView.jsx';
 import PFWTeamView from '../views/PFWTeamView.jsx';
 import AgentControlView from '../views/AgentControlView.jsx';
 import CommandCenterView from '../views/CommandCenterView.jsx';
+import AgentWorldView from '../views/AgentWorldView.jsx';
 import { useOperations } from '../app/OperationsProvider.js';
 import { CompaniesView, TeamsView, ContentPipelineView } from '../views/OperationsViews.jsx';
 import { operationalStatus, agentUsageSummary } from '../lib/operations.js';
@@ -33,22 +34,22 @@ const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
 // Presentation Safe Mode — routes reachable from navigation. Any other
 // section value (a hidden route opened directly, or an invalid one) is
 // redirected to 'overview' so the app never shows a blank page or crash.
-const PRESENTATION_ROUTES = ['command-center', 'overview', 'companies', 'teams', 'agents', 'tasks', 'automations', 'content-pipeline', 'approvals', 'models', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters', 'agent-control'];
+const PRESENTATION_ROUTES = ['command-center', 'agent-world', 'overview', 'companies', 'teams', 'agents', 'tasks', 'automations', 'content-pipeline', 'approvals', 'models', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters', 'agent-control'];
 function safeSection(s) {
   return PRESENTATION_ROUTES.includes(s) ? s : 'overview';
 }
 
 export default function ModernHQ() {
+  const [section, setSectionRaw] = useState('command-center');
+  const setSection = (s) => setSectionRaw(safeSection(typeof s === 'function' ? s(section) : s));
   const canonicalOperations = useOperations();
-  const data = useHQData();
+  const data = useHQData({ enabled: section !== 'agent-world' });
   const {
     agents, tasks, activity, approvals, metrics, automation,
     companies, aiTasks, outputs, usage, usageLedger, tasksByDay, dbAvailable, apiOnline,
     lastPoll, refresh, summary, freshnessStatus, snapshotGeneratedAt,
   } = data;
 
-  const [section, setSectionRaw] = useState('command-center');
-  const setSection = (s) => setSectionRaw(safeSection(typeof s === 'function' ? s(section) : s));
   const [companyFilter, setCompanyFilter] = useState(() => loadCompanyFilter());
   const [defaultView, setDefaultView] = useState(loadDefaultView());
   const [selectedAgent, setSelectedAgent] = useState(null);
@@ -61,6 +62,10 @@ export default function ModernHQ() {
 
   const approvalCount = (approvals?.approvals || approvals || []).length;
   const operational = operationalStatus(agents, automation?.all_crons || automation?.automations || [], freshnessStatus);
+  const canonicalOperational = section === 'agent-world' ? {
+    label: canonicalOperations.model.meta.mode.toUpperCase(),
+    reason: `Canonical Agent World source: ${canonicalOperations.model.meta.freshnessStatus}`,
+  } : operational;
   const canonicalSections = new Set(['command-center', 'agents', 'tasks', 'teams', 'automations', 'models']);
 
   /* Map command-bar jumps to section + selection */
@@ -102,8 +107,8 @@ export default function ModernHQ() {
         lastPoll={lastPoll}
         freshnessStatus={freshnessStatus}
         snapshotGeneratedAt={snapshotGeneratedAt}
-        operationalStatus={operational}
-        onRefresh={refresh}
+        operationalStatus={canonicalOperational}
+        onRefresh={section === 'agent-world' ? canonicalOperations.refresh : refresh}
         commandBar={
           <CommandBar
             agents={agents}
@@ -123,7 +128,7 @@ export default function ModernHQ() {
 
       <main className="app-content">
         {/* Legacy page toolbar; Command Center owns one canonical company scope. */}
-        {section !== 'command-center' && <div style={{
+        {!['command-center', 'agent-world'].includes(section) && <div style={{
           display: 'flex', alignItems: 'center', gap: 12,
           padding: '12px 20px',
           borderBottom: '1px solid var(--border)',
@@ -140,13 +145,14 @@ export default function ModernHQ() {
           </button>
         </div>}
 
-        <div className={section === 'command-center' ? 'app-view app-view--command' : 'app-view'}>
+        <div className={['command-center', 'agent-world'].includes(section) ? 'app-view app-view--command' : 'app-view'}>
           {section === 'command-center' && (
             <CommandCenterView
               onNavigate={setSection}
               onSelectAgent={selectCanonicalAgent}
             />
           )}
+          {section === 'agent-world' && <AgentWorldView onNavigate={setSection} />}
           {section === 'overview' && (
             <OverviewView
               agents={filteredAgents}
