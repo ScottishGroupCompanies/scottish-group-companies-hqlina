@@ -4,57 +4,53 @@ import { useOperations, useOperationsSelector } from '../app/OperationsProvider.
 import { buildCommandCenterModel, formatCanonicalCost } from './commandCenterModel.js';
 
 const STATUS = {
-  working: ['Working', 'cc8c4a'],
-  idle: ['Idle', '7b8794'],
-  blocked: ['Blocked', 'b85c5c'],
-  failed: ['Failed', 'b85c5c'],
-  error: ['Error', 'b85c5c'],
-  needs_attention: ['Needs attention', 'b7934a'],
-  needs_approval: ['Needs approval', 'b7934a'],
-  waiting_approval: ['Needs approval', 'b7934a'],
-  pending: ['Pending', 'b7934a'],
-  requested: ['Pending', 'b7934a'],
-  scheduled: ['Scheduled', '557b96'],
-  demo: ['Demo', '557b96'],
+  working: ['Working', 'working'], idle: ['Idle', 'idle'], blocked: ['Blocked', 'danger'],
+  failed: ['Failed', 'danger'], error: ['Error', 'danger'], needs_attention: ['Needs attention', 'warning'],
+  needs_approval: ['Needs approval', 'warning'], waiting_approval: ['Needs approval', 'warning'],
+  pending: ['Pending', 'warning'], requested: ['Pending', 'warning'], scheduled: ['Scheduled', 'info'], demo: ['Demo', 'info'],
 };
 
 function statusFor(value) {
   const key = String(value || 'idle').toLowerCase().replaceAll(' ', '_');
-  return STATUS[key] || [key || 'Unknown', '7b8794'];
+  return STATUS[key] || [key || 'Unknown', 'idle'];
 }
 
-function Metric({ label, value, detail, tone = 'plain' }) {
-  return <div className={`cc-metric cc-metric--${tone}`}>
-    <div className="cc-eyebrow">{label}</div>
-    <strong>{value}</strong>
-    <span>{detail}</span>
+function StatusLabel({ value }) {
+  const [label, tone] = statusFor(value);
+  return <span className={`cc-status cc-status--${tone}`}><i />{label}</span>;
+}
+
+function EmptyModule({ title, detail }) {
+  return <div className="cc-empty"><strong>{title}</strong><span>{detail}</span></div>;
+}
+
+function SectionHead({ title, action }) {
+  return <div className="cc-section-head"><h2>{title}</h2>{action}</div>;
+}
+
+function PulseRing({ available, total, working, attention }) {
+  const safeTotal = Math.max(total, 1);
+  const workingShare = available ? (working / safeTotal) * 100 : 0;
+  const attentionShare = available ? (attention / safeTotal) * 100 : 0;
+  const style = available ? {
+    '--working-share': `${workingShare}%`,
+    '--attention-share': `${workingShare + attentionShare}%`,
+  } : undefined;
+  return <div className={`cc-pulse-ring${available ? '' : ' is-empty'}`} style={style} aria-label={available ? `${working} working and ${attention} needing attention` : 'Agent state unavailable'}>
+    <div><strong>{available ? `${Math.round(workingShare)}%` : '—'}</strong><span>{available ? 'working' : 'waiting'}</span></div>
   </div>;
 }
 
-function Section({ eyebrow, title, action, children, className = '' }) {
-  return <section className={`cc-section ${className}`}>
-    <div className="cc-section-head">
-      <div><div className="cc-eyebrow">{eyebrow}</div><h2>{title}</h2></div>
-      {action}
-    </div>
-    {children}
-  </section>;
+function connectionCopy(mode) {
+  if (mode === 'demo') return ['DEMO', 'Fixture data for interface validation'];
+  if (mode === 'stale') return ['STALE', 'Showing the last successful operational snapshot'];
+  if (mode === 'live') return ['LIVE', 'Operational source connected'];
+  return ['OFFLINE', 'Operational source unavailable'];
 }
 
-function StatusPill({ value }) {
-  const [label, color] = statusFor(value);
-  return <span className="cc-status"><i style={{ background: `#${color}` }} />{label}</span>;
-}
-
-function metricValue(available, value) {
-  return available ? value : 'Unavailable';
-}
-
-function freshnessLabel(view) {
-  if (view.freshness.mode === 'demo') return 'DEMO · Explicit fixture data';
-  if (view.freshness.mode === 'stale') return 'STALE · Last-known-good data';
-  if (view.freshness.mode === 'live') return 'LIVE · Current operational snapshot';
-  return 'OFFLINE · Operational data unavailable';
+function summaryCopy(view) {
+  if (!view.available) return 'Last known operational state will appear here when available.';
+  return `${view.workingAgents.length} agents working, ${view.automations.length} automations observed, ${view.pendingApprovals.length} approvals waiting.`;
 }
 
 export default function CommandCenterView({ onNavigate, onSelectAgent }) {
@@ -67,14 +63,7 @@ export default function CommandCenterView({ onNavigate, onSelectAgent }) {
     freshness: operations.freshness,
     lastSuccessfulRefreshAt: operations.lastSuccessfulRefreshAt,
     error: operations.error,
-  }), [
-    operations.status,
-    operations.sourceMode,
-    operations.connectionState,
-    operations.freshness,
-    operations.lastSuccessfulRefreshAt,
-    operations.error,
-  ]);
+  }), [operations.status, operations.sourceMode, operations.connectionState, operations.freshness, operations.lastSuccessfulRefreshAt, operations.error]);
   const view = useOperationsSelector(useMemo(
     () => model => buildCommandCenterModel(model, company, providerState),
     [company, providerState],
@@ -82,75 +71,94 @@ export default function CommandCenterView({ onNavigate, onSelectAgent }) {
 
   const lastUpdated = view.freshness.lastSuccessfulRefreshAt
     ? new Date(view.freshness.lastSuccessfulRefreshAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : 'Not yet';
-  const connectionLabel = freshnessLabel(view);
-  const isCurrent = view.freshness.mode === 'live';
+    : 'No successful sync';
+  const [connectionLabel, connectionDetail] = connectionCopy(view.freshness.mode);
+  const agentCounts = {
+    working: view.workingAgents.length,
+    waiting: view.attentionAgents.length,
+    idle: Math.max(0, view.agents.length - view.workingAgents.length - view.attentionAgents.length),
+  };
+  const companyOperations = view.officialCompanies.map(item => ({
+    ...item,
+    agents: view.agents.filter(agent => agent.companyId === item.id),
+    tasks: view.tasks.filter(task => task.companyId === item.id),
+    automations: view.automations.filter(automation => automation.companyId === item.id),
+  }));
 
-  return <div className="cc-page">
+  return <div className={`cc-page cc-page--${view.freshness.mode}`}>
     <header className="cc-hero">
-      <div>
-        <div className="cc-kicker">SCOTTISH GROUP COMPANIES · AI OPERATIONS</div>
-        <h1>Command Center</h1>
-        <p>One verified view of agents, automations, approvals, and delivery risk.</p>
+      <div className="cc-hero-copy">
+        <span className="cc-kicker">Agent Operations</span>
+        <h1>Scottish Group Operations</h1>
+        <p>{summaryCopy(view)}</p>
       </div>
-      <div className="cc-hero-meta">
-        <span className={`cc-live-dot ${isCurrent ? 'is-live' : 'is-offline'}`} />
-        <span>{connectionLabel}</span>
-        <button type="button" onClick={() => operations.refresh()}>Refresh</button>
+      <div className="cc-connection">
+        <div className="cc-connection-line"><span className="cc-connection-dot" /><strong>{connectionLabel}</strong></div>
+        <span>{connectionDetail}</span>
+        <small>Last sync: {lastUpdated}</small>
+        <button type="button" onClick={() => operations.refresh()}>Refresh source</button>
       </div>
     </header>
 
-    <div className="cc-filter-row">
-      <span className="cc-eyebrow">Scope</span>
-      <button type="button" className={company === 'all' ? 'is-selected' : ''} onClick={() => setCompany('all')}>All companies</button>
-      {view.officialCompanies.map(item => <button
-        key={item.id}
-        type="button"
-        className={company === item.id ? 'is-selected' : ''}
-        onClick={() => setCompany(item.id)}
-      >{item.shortCode}</button>)}
-      <span className="cc-updated">Last successful refresh {lastUpdated} · Mountain Time</span>
+    <div className="cc-scope" aria-label="Company scope">
+      <span>Company scope</span>
+      <div>
+        <button type="button" className={company === 'all' ? 'is-selected' : ''} onClick={() => setCompany('all')}>All</button>
+        {view.officialCompanies.map(item => <button key={item.id} type="button" className={company === item.id ? 'is-selected' : ''} onClick={() => setCompany(item.id)}>{item.shortCode}</button>)}
+      </div>
     </div>
 
-    <div className="cc-metrics">
-      <Metric label="Operational agents" value={metricValue(view.available, view.agents.length)} detail="Official company scope" />
-      <Metric label="Working now" value={metricValue(view.available, view.workingAgents.length)} detail="Current canonical state" tone={view.workingAgents.length ? 'good' : 'plain'} />
-      <Metric label="Needs attention" value={metricValue(view.available, view.attentionItems.length)} detail="Approval or operational exception" tone={view.attentionItems.length ? 'warn' : 'good'} />
-      <Metric label="Automation exceptions" value={metricValue(view.available, view.automationExceptions.length)} detail="Failed, blocked, disabled, or error" tone={view.automationExceptions.length ? 'danger' : 'plain'} />
-      <Metric label="Actual API cost" value={view.available ? formatCanonicalCost(view.costs.actualCostUsd) : 'Unavailable'} detail="Official SGC attribution only" />
-      <Metric label="Pending approvals" value={metricValue(view.available, view.pendingApprovals.length)} detail="Awaiting a decision" tone={view.pendingApprovals.length ? 'warn' : 'plain'} />
+    <div className="cc-primary-grid">
+      <section className="cc-pulse">
+        <SectionHead title="Operations pulse" />
+        <div className="cc-pulse-body">
+          <div className="cc-pulse-total"><strong>{view.available ? view.agents.length : '—'}</strong><span>Agents in scope</span></div>
+          <PulseRing available={view.available} total={view.agents.length} working={agentCounts.working} attention={agentCounts.waiting} />
+          {view.available ? <div className="cc-pulse-states">
+            <div><i className="is-working" /><strong>{agentCounts.working}</strong><span>Working</span></div>
+            <div><i /><strong>{agentCounts.idle}</strong><span>Idle</span></div>
+            <div><i className="is-warning" /><strong>{agentCounts.waiting}</strong><span>Waiting</span></div>
+            <div><i className="is-warning" /><strong>{view.pendingApprovals.length}</strong><span>Approvals</span></div>
+          </div> : <p className="cc-muted-message">Operational source unavailable.<br />Connect or refresh to restore live telemetry.</p>}
+        </div>
+      </section>
+
+      <section className="cc-attention">
+        <SectionHead title="Needs your attention" action={<button type="button" onClick={() => onNavigate?.('approvals')}>Open approvals</button>} />
+        {!view.available ? <EmptyModule title="Queue not connected" detail="Approval requests and operational exceptions will appear here." />
+          : view.attentionItems.length === 0 && view.automationExceptions.length === 0 ? <EmptyModule title="No decisions waiting" detail="There are no verified blockers or approvals in this scope." />
+            : <div className="cc-priority-list">{[...view.attentionItems, ...view.automationExceptions].slice(0, 6).map(item => <div key={item.id} className="cc-priority-row"><div><strong>{item.title || item.displayName || 'Operational exception'}</strong><span>{item.status || 'Review required'}</span></div><StatusLabel value={item.status || 'needs_attention'} /></div>)}</div>}
+      </section>
     </div>
 
-    <div className="cc-grid cc-grid--main">
-      <Section eyebrow="Priority queue" title="Needs your attention" action={<button type="button" onClick={() => onNavigate?.('approvals')}>Open approvals →</button>} className="cc-attention">
-        {!view.available ? <div className="cc-empty"><strong>Operational queue unavailable.</strong><span>{connectionLabel}</span></div>
-          : view.attentionItems.length === 0 ? <div className="cc-empty"><strong>Nothing requires a decision.</strong><span>Routine successful activity is intentionally kept out of this queue.</span></div>
-            : <div className="cc-list">{view.attentionItems.slice(0, 8).map(item => <div className="cc-list-row" key={item.id}><div><strong>{item.title || item.displayName || 'Operational exception'}</strong><span>{item.status || 'Review required'}</span></div><StatusPill value={item.status || 'needs_attention'} /></div>)}</div>}
-      </Section>
+    <section className="cc-live-operations">
+      <SectionHead title="Live operations" action={<button type="button" onClick={() => onNavigate?.('agents')}>Open agents</button>} />
+      {!view.available ? <EmptyModule title="Company operations unavailable" detail="No agent, task, or automation counts are inferred while offline." /> : <div className="cc-company-strip">
+        {companyOperations.filter(item => company === 'all' || item.id === company).map(item => <div className="cc-company-row" key={item.id}><div><strong>{item.shortCode}</strong><span>{item.name}</span></div><div><strong>{item.agents.filter(agent => agent.status === 'working').length}</strong><span>working</span></div><div><strong>{item.tasks.length}</strong><span>tasks</span></div><div><strong>{item.automations.length}</strong><span>automations</span></div></div>)}
+      </div>}
+    </section>
 
-      <Section eyebrow="Execution" title="Agents working now" action={<button type="button" onClick={() => onNavigate?.('agents')}>View studio →</button>}>
-        {view.available && view.workingAgents.slice(0, 6).map(agent => <button type="button" className="cc-agent-row" key={agent.id} onClick={() => onSelectAgent?.(agent)}><span className="cc-avatar">{String(agent.displayName || '?').slice(0, 1)}</span><span><strong>{agent.displayName}</strong><small>Current task unavailable</small></span><StatusPill value={agent.status} /></button>)}
-        {!view.available ? <div className="cc-empty"><strong>Agent status unavailable.</strong><span>No operational success is inferred while offline.</span></div>
-          : !view.workingAgents.length && <div className="cc-empty"><strong>No verified agents are working now.</strong><span>Idle is a real state, not a missing-data placeholder.</span></div>}
-      </Section>
+    <div className="cc-intelligence-grid">
+      <section className="cc-cost">
+        <SectionHead title="Cost intelligence" action={<button type="button" onClick={() => onNavigate?.('models')}>View costs</button>} />
+        <div className="cc-cost-value"><strong>{view.available ? formatCanonicalCost(view.costs.actualCostUsd) : 'Not connected'}</strong><span>Actual attributed API cost</span></div>
+        <div className="cc-cost-meta"><span>Known records</span><strong>{view.available ? view.costs.knownCostRecordCount : 'Not available'}</strong></div>
+      </section>
+
+      <section className="cc-activity">
+        <SectionHead title="Recent activity" action={<button type="button" onClick={() => onNavigate?.('activity')}>View activity</button>} />
+        {!view.available ? <EmptyModule title="Activity not connected" detail="Events will appear after a successful operational snapshot." />
+          : view.activity.length ? <div className="cc-activity-list">{view.activity.slice(0, 5).map(event => <div className="cc-activity-row" key={event.id}><time>{event.occurredAt ? new Date(event.occurredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Time unavailable'}</time><div><strong>{event.eventType || 'Operational event'}</strong><span>{event.message || 'Event detail unavailable'}</span></div></div>)}</div>
+            : <EmptyModule title="No recent events" detail="No verified operational activity is available in this scope." />}
+      </section>
     </div>
 
-    <div className="cc-grid cc-grid--lower">
-      <Section eyebrow="Fleet schedule" title="Automation health" action={<button type="button" onClick={() => onNavigate?.('automations')}>All automations →</button>}>
-        {view.available && view.automations.length ? <div className="cc-table">{view.automations.slice(0, 7).map(job => <div className="cc-table-row" key={job.id}><div><strong>{job.displayName}</strong><span>{job.schedule || 'Schedule unavailable'}</span></div><StatusPill value={job.status || (job.enabled === false ? 'blocked' : 'scheduled')} /></div>)}</div> : <div className="cc-empty"><strong>Automation inventory unavailable.</strong><span>No fallback inventory is substituted.</span></div>}
-      </Section>
+    {view.available && view.workingAgents.length > 0 && <section className="cc-working-agents">
+      <SectionHead title="Working now" />
+      <div>{view.workingAgents.slice(0, 8).map(agent => <button type="button" key={agent.id} onClick={() => onSelectAgent?.(agent)}><span className="cc-avatar">{String(agent.displayName || '?').slice(0, 1)}</span><span><strong>{agent.displayName}</strong><small>{agent.teamId || 'Team unavailable'}</small></span><StatusLabel value={agent.status} /></button>)}</div>
+    </section>}
 
-      <Section eyebrow="Content operations" title="What is moving today" action={<button type="button" onClick={() => onNavigate?.('activity')}>Activity →</button>}>
-        {view.available && view.tasks.slice(0, 6).map(task => <div className="cc-table-row" key={task.id}><div><strong>{task.title}</strong><span>{task.assigneeAgentId || 'Assignee unavailable'} · {task.workflowStage || task.status || 'State unavailable'}</span></div><StatusPill value={task.status} /></div>)}
-        {(!view.available || !view.tasks.length) && <div className="cc-empty"><strong>Content task data unavailable.</strong><span>Pipeline data is not simulated.</span></div>}
-      </Section>
-    </div>
-
-    <Section eyebrow="Chronological record" title="Recent activity" action={<span className="cc-source-note">{view.available ? `${view.activity.length} observed events` : 'Unavailable'}</span>}>
-      {view.available && view.activity.length ? <div className="cc-activity">{view.activity.map(event => <div className="cc-activity-row" key={event.id}><span className="cc-activity-line" /><div><strong>{event.eventType || 'Operational event'}</strong><span>{event.message || 'Event detail unavailable'}</span></div><time>{event.occurredAt || 'Time unavailable'}</time></div>)}</div> : <div className="cc-empty"><strong>Activity unavailable.</strong><span>This surface will not invent routine activity.</span></div>}
-    </Section>
-
-    <footer className="cc-footer">Data state · {connectionLabel} · Costs marked Unavailable when attribution is missing · Read-only surface</footer>
+    <footer className="cc-footer">Canonical operational model. Missing cost and activity remain unavailable.</footer>
   </div>;
 }
 

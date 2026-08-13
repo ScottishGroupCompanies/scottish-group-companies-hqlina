@@ -2,12 +2,64 @@ import { useEffect, useMemo, useState } from 'react';
 import { Api } from '../lib/api.js';
 import { aggregateUsage, normalizeUsageRow, teamLabel, truthLabel } from '../lib/operations.js';
 
-const card = { background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 16, padding: 18, boxShadow: 'var(--shadow-sm)' };
 const cost = value => typeof value === 'number' ? `$${value.toFixed(4)}` : 'Unavailable';
-function Pill({ children, tone = 'muted' }) { const colors = { actual: ['#dcfce7','#15803d'], partial: ['#ffedd5','#c2410c'], unavailable: ['#f1f5f9','#64748b'] }; const [background, color] = colors[tone] || colors.unavailable; return <span style={{ background, color, borderRadius: 999, padding: '3px 8px', fontSize: 10, fontWeight: 800 }}>{children}</span>; }
-function Bar({ rows, value, money = false }) { if (!rows.length) return <div style={{ padding: 14, background: 'var(--bg-subtle)', borderRadius: 10, color: 'var(--text-muted)', fontSize: 12 }}>No data observed for this breakdown.</div>; const max = Math.max(...rows.map(r => Number(r[value] || 0)), 1); return <div style={{ display: 'grid', gap: 9 }}>{rows.slice(0, 12).map((row, i) => <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(120px,1fr) 80px', gap: 10, fontSize: 11 }}><div><div>{row.label}</div><div style={{ height: 6, background: '#f1f5f9', borderRadius: 4, marginTop: 4 }}><div style={{ height: '100%', width: `${Math.max(Number(row[value] || 0) / max * 100, 3)}%`, background: '#0f766e', borderRadius: 4 }} /></div></div><b style={{ textAlign: 'right' }}>{money ? cost(row[value]) : Number(row[value] || 0).toLocaleString()}</b></div>)}</div>; }
-function aggregate(rows, key) { return aggregateUsage(rows, key).map(row => ({ ...row, label: key === 'normalized_team_id' ? teamLabel(row.key) : row.key })); }
-function ProviderBar({ rows }) { const groups = aggregate(rows.map(row => ({ ...row, provider_key: row.provider || 'Unavailable' })), 'provider_key'); return <Bar rows={groups} value="cost" money />; }
+const companyLabel = value => value === 'ssg-classes' ? 'Scottish Stained Glass' : value === 'pfw' ? 'PFW (compatibility)' : value || 'Unattributed';
+
+function Pill({ children, tone = 'unavailable' }) {
+  return <span className={`mx-pill mx-pill--${tone}`}>{children}</span>;
+}
+
+function ChartEmpty({ title = 'Waiting for data', detail = 'This visualization will populate from verified ledger records.' }) {
+  return <div className="mx-chart-empty"><div className="mx-chart-scaffold"><i /><i /><i /><i /></div><strong>{title}</strong><span>{detail}</span></div>;
+}
+
+function BreakdownBars({ rows, value = 'cost', money = false }) {
+  if (!rows.length) return <ChartEmpty />;
+  const max = Math.max(...rows.map(row => Number(row[value] || 0)), 1);
+  return <div className="mx-bars">{rows.slice(0, 10).map(row => <div className="mx-bar" key={row.key}>
+    <div className="mx-bar-copy"><span>{row.label}</span><strong>{money ? cost(row[value]) : Number(row[value] || 0).toLocaleString()}</strong></div>
+    <div className="mx-bar-track"><i style={{ width: `${Math.max(Number(row[value] || 0) / max * 100, 2)}%` }} /></div>
+  </div>)}</div>;
+}
+
+function SpendArea({ rows }) {
+  if (!rows.length) return <ChartEmpty title="Spend timeline unavailable" detail="Dated cost records are required before a trend can be drawn." />;
+  const values = rows.map(row => Number(row.cost || 0));
+  const max = Math.max(...values, 1);
+  const points = values.map((value, index) => `${(index / Math.max(values.length - 1, 1)) * 100},${92 - (value / max) * 72}`).join(' ');
+  const area = `0,96 ${points} 100,96`;
+  return <div className="mx-area-wrap">
+    <div className="mx-axis-labels"><span>{cost(max)}</span><span>$0</span></div>
+    <svg className="mx-area" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Attributed spend over time">
+      <defs><linearGradient id="mx-spend-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--mauve)" stopOpacity=".3"/><stop offset="1" stopColor="var(--mauve)" stopOpacity=".02"/></linearGradient></defs>
+      <path d="M0 20H100 M0 44H100 M0 68H100 M0 92H100" className="mx-grid-lines" />
+      <polygon points={area} fill="url(#mx-spend-fill)" />
+      <polyline points={points} className="mx-area-line" />
+    </svg>
+    <div className="mx-date-labels"><span>{rows[0]?.label}</span><span>{rows.at(-1)?.label}</span></div>
+  </div>;
+}
+
+function ProviderMix({ rows }) {
+  if (!rows.length) return <ChartEmpty title="Provider mix unavailable" detail="Provider-attributed requests will create this distribution." />;
+  const total = rows.reduce((sum, row) => sum + row.requests, 0);
+  let cursor = 0;
+  const colors = ['var(--mauve)', 'var(--rose)', 'var(--plum)', 'var(--navy)', '#b8a9bd'];
+  const stops = rows.slice(0, 5).map((row, index) => {
+    const start = cursor;
+    cursor += total ? (row.requests / total) * 100 : 0;
+    return `${colors[index]} ${start}% ${cursor}%`;
+  }).join(', ');
+  return <div className="mx-mix"><div className="mx-donut" style={{ background: `conic-gradient(${stops})` }}><div><strong>{total.toLocaleString()}</strong><span>requests</span></div></div><div className="mx-legend">{rows.slice(0, 5).map((row, index) => <div key={row.key}><i style={{ background: colors[index] }} /><span>{row.label}</span><strong>{row.requests}</strong></div>)}</div></div>;
+}
+
+function aggregate(rows, key) {
+  return aggregateUsage(rows, key).map(row => ({ ...row, label: key === 'normalized_team_id' ? teamLabel(row.key) : key === 'normalized_company_id' ? companyLabel(row.key) : row.key }));
+}
+
+function ChartPanel({ eyebrow, title, children, wide = false }) {
+  return <section className={`mx-panel${wide ? ' mx-panel--wide' : ''}`}><header><span>{eyebrow}</span><h3>{title}</h3></header>{children}</section>;
+}
 
 export default function ModelsExecutiveView() {
   const [rows, setRows] = useState([]);
@@ -21,6 +73,7 @@ export default function ModelsExecutiveView() {
   const companyRows = aggregate(filtered, 'normalized_company_id');
   const teamRows = aggregate(filtered, 'normalized_team_id');
   const modelRows = aggregate(filtered, 'actual_model');
+  const providerRows = aggregate(filtered.map(row => ({ ...row, provider_key: row.provider || 'Unavailable' })), 'provider_key');
   const dateRows = aggregate(filtered.map(row => ({ ...row, date_key: row.timestamp?.slice(0, 10) || 'Unavailable' })), 'date_key');
   const workflowRows = aggregate(filtered.map(row => ({ ...row, workflow_key: row.task_type || row.policy_id || 'Unattributed' })), 'workflow_key');
   const openRouterRows = filtered.filter(row => !['nvidia-direct', 'direct_nvidia_legacy'].includes(String(row.provider || '').toLowerCase()));
@@ -28,12 +81,17 @@ export default function ModelsExecutiveView() {
   const unavailableCostRows = openRouterRows.length - actualRows.length;
   const actualTotal = actualRows.reduce((sum, row) => sum + row.actual_cost_usd, 0);
   const sourceTone = status === 'actual' ? 'actual' : status === 'partial' ? 'partial' : 'unavailable';
-  return <div style={{ display: 'grid', gap: 16 }}>
-    <header style={{ ...card, background: 'linear-gradient(135deg,#0b2540,#173b5f)', color: '#fff' }}><div className="label-eyebrow" style={{ color: '#a7c7de' }}>AI COST CONTROL CENTER · ATTRIBUTION CONTROL</div><h2 style={{ margin: '7px 0', fontFamily: 'var(--font-display)' }}>Spend mapped to the work that created it</h2><p style={{ margin: 0, color: '#d7e5ef', fontSize: 13 }}>OpenRouter and direct-provider usage remain separate. Unsupported attribution is labeled, never guessed.</p><div style={{ marginTop: 10, display:'flex', gap:8, flexWrap:'wrap' }}><Pill tone="actual">{status.toUpperCase()}</Pill><span style={{ fontSize:11, color:'#d7e5ef' }}>Last updated: {lastUpdated ? lastUpdated.toLocaleTimeString() : 'Unavailable'}</span><button type="button" onClick={load} style={{ marginLeft:'auto', border:'1px solid rgba(255,255,255,.4)', background:'transparent', color:'#fff', borderRadius:999, padding:'4px 10px', fontSize:11 }}>Refresh</button></div></header>
-    <section style={{ ...card, display: 'flex', flexWrap: 'wrap', gap: 10 }}>{[['company','Company',values('normalized_company_id')],['team','Team',values('normalized_team_id')],['agent','Agent',values('agent_id')],['model','Model',[...new Set(rows.flatMap(r => [r.actual_model, r.requested_model]).filter(Boolean))]],['provider','Provider',values('provider')]].map(([key,label,options]) => <select key={key} value={filters[key]} onChange={e => setFilters({ ...filters, [key]: e.target.value })}><option value="">{label}: All</option>{options.map(option => <option key={option} value={option}>{key === 'team' ? teamLabel(option) : option}</option>)}</select>)}<select value={filters.range} onChange={e => setFilters({ ...filters, range: e.target.value })}><option value="all">All available</option><option value="today">Today</option><option value="7days">7 days</option><option value="30days">30 days</option><option value="mtd">Month to date</option><option value="custom">Custom</option></select>{filters.range === 'custom' && <><input aria-label="Date from" type="date" value={filters.from} onChange={e => setFilters({ ...filters, from: e.target.value })} /><input aria-label="Date to" type="date" value={filters.to} onChange={e => setFilters({ ...filters, to: e.target.value })} /></>}</section>
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 12 }}><div style={card}><div className="label-eyebrow">OpenRouter actual cost</div><h3>{cost(actualTotal || null)}</h3><Pill tone={sourceTone}>{status.toUpperCase()}</Pill></div><div style={card}><div className="label-eyebrow">Requests</div><h3>{openRouterRows.length.toLocaleString()}</h3><Pill tone={openRouterRows.length ? 'actual' : 'unavailable'}>{openRouterRows.length ? 'ACTUAL' : 'NO DATA'}</Pill></div><div style={card}><div className="label-eyebrow">Input / output tokens</div><h3>{openRouterRows.reduce((sum, row) => sum + (row.total_tokens || 0), 0).toLocaleString()}</h3><Pill tone={openRouterRows.length ? 'actual' : 'unavailable'}>{openRouterRows.length ? 'ACTUAL' : 'UNAVAILABLE'}</Pill></div><div style={card}><div className="label-eyebrow">Provider cost gaps</div><h3>{unavailableCostRows ? `${unavailableCostRows} rows` : 'None observed'}</h3><Pill tone={unavailableCostRows ? 'partial' : 'actual'}>{unavailableCostRows ? 'PARTIAL' : 'ACTUAL'}</Pill></div><div style={card}><div className="label-eyebrow">Higgsfield credits</div><h3>Unavailable</h3><Pill>UNAVAILABLE</Pill></div></div>
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))', gap: 14 }}><section style={card}><h3>Cost by company</h3><Bar rows={companyRows} value="cost" money /></section><section style={card}><h3>Cost by team</h3><Bar rows={teamRows} value="cost" money /></section><section style={card}><h3>Cost by model</h3><Bar rows={modelRows} value="cost" money /></section><section style={card}><h3>Cost by provider</h3><ProviderBar rows={filtered} /></section><section style={card}><h3>Cost by workflow</h3><Bar rows={workflowRows} value="cost" money /></section><section style={card}><h3>Spend over time</h3><Bar rows={dateRows} value="cost" money /></section></div>
-    <section style={card}><div style={{ display: 'flex', justifyContent: 'space-between' }}><h3 style={{ margin: 0 }}>Attribution ledger</h3><Pill tone={status === 'actual' ? 'actual' : 'partial'}>{status === 'actual' ? 'ACTUAL' : status === 'partial' ? 'PARTIAL' : 'UNAVAILABLE'}</Pill></div><div style={{ overflow: 'auto', marginTop: 12 }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}><thead><tr>{['Company','Team','Agent','Provider','Model','Tokens','Cost','Timestamp'].map(h => <th key={h} style={{ textAlign: 'left', padding: 8, borderBottom: '1px solid var(--border)' }}>{h}</th>)}</tr></thead><tbody>{filtered.slice(0, 100).map((row, i) => <tr key={i}>{[row.business_unit || 'Unattributed', teamLabel(row.normalized_team_id), row.agent_id || 'Unattributed', row.provider || 'Unavailable', row.actual_model || row.requested_model || 'Unavailable', row.total_tokens, row.actual_cost_usd, row.timestamp].map((value, j) => <td key={j} style={{ padding: 8, borderBottom: '1px solid var(--border)' }}>{truthLabel(value)}</td>)}</tr>)}</tbody></table>{!filtered.length && <div style={{ padding: 18, color: 'var(--text-muted)' }}>No ledger rows match the current filters. No empty chart is presented as connected.</div>}</div></section>
+
+  return <div className="mx-page">
+    <header className="mx-hero"><div><span className="mx-kicker">AI cost control · attribution intelligence</span><h2>Spend, with a clear line<br />back to <em>the work.</em></h2><p>OpenRouter and direct-provider usage remain separate. Unsupported attribution is labeled, never guessed.</p></div><div className="mx-source"><Pill tone={sourceTone}>{status.toUpperCase()}</Pill><span>Last updated<br /><strong>{lastUpdated ? lastUpdated.toLocaleTimeString() : 'Unavailable'}</strong></span><button type="button" onClick={load}>Refresh ledger</button></div></header>
+
+    <section className="mx-filter-strip"><div><span>Refine the ledger</span><strong>Operational filters</strong></div>{[['company','Company',values('normalized_company_id')],['team','Team',values('normalized_team_id')],['agent','Agent',values('agent_id')],['model','Model',[...new Set(rows.flatMap(r => [r.actual_model, r.requested_model]).filter(Boolean))]],['provider','Provider',values('provider')]].map(([key,label,options]) => <select key={key} value={filters[key]} onChange={event => setFilters({ ...filters, [key]: event.target.value })}><option value="">{label}: All</option>{options.map(option => <option key={option} value={option}>{key === 'team' ? teamLabel(option) : key === 'company' ? companyLabel(option) : option}</option>)}</select>)}<select value={filters.range} onChange={event => setFilters({ ...filters, range: event.target.value })}><option value="all">All available</option><option value="today">Today</option><option value="7days">7 days</option><option value="30days">30 days</option><option value="mtd">Month to date</option><option value="custom">Custom</option></select>{filters.range === 'custom' && <><input aria-label="Date from" type="date" value={filters.from} onChange={event => setFilters({ ...filters, from: event.target.value })} /><input aria-label="Date to" type="date" value={filters.to} onChange={event => setFilters({ ...filters, to: event.target.value })} /></>}</section>
+
+    <div className="mx-kpis"><article className="mx-kpi mx-kpi--featured"><span>OpenRouter actual cost</span><strong>{cost(actualRows.length ? actualTotal : null)}</strong><Pill tone={sourceTone}>{status.toUpperCase()}</Pill></article><article className="mx-kpi"><span>Requests</span><strong>{openRouterRows.length.toLocaleString()}</strong><small>{openRouterRows.length ? 'Verified ledger rows' : 'No records available'}</small></article><article className="mx-kpi"><span>Input / output tokens</span><strong>{openRouterRows.length ? openRouterRows.reduce((sum, row) => sum + (row.total_tokens || 0), 0).toLocaleString() : 'Unavailable'}</strong><small>{openRouterRows.length ? 'Observed usage' : 'Awaiting telemetry'}</small></article><article className="mx-kpi"><span>Provider cost gaps</span><strong>{openRouterRows.length ? unavailableCostRows ? `${unavailableCostRows} rows` : 'None observed' : 'Unavailable'}</strong><small>{unavailableCostRows ? 'Partial attribution' : openRouterRows.length ? 'Cost coverage complete' : 'Awaiting telemetry'}</small></article><article className="mx-kpi"><span>Higgsfield credits</span><strong>Unavailable</strong><small>No verified credit source</small></article></div>
+
+    <div className="mx-chart-grid"><ChartPanel wide eyebrow="Spend rhythm" title="Attributed spend over time"><SpendArea rows={dateRows.filter(row => row.key !== 'Unavailable')} /></ChartPanel><ChartPanel eyebrow="Request distribution" title="Provider mix"><ProviderMix rows={providerRows} /></ChartPanel><ChartPanel eyebrow="Portfolio attribution" title="Cost by company"><BreakdownBars rows={companyRows} money /></ChartPanel><ChartPanel eyebrow="Operating structure" title="Cost by team"><BreakdownBars rows={teamRows} money /></ChartPanel><ChartPanel eyebrow="Model intelligence" title="Cost by model"><BreakdownBars rows={modelRows} money /></ChartPanel><ChartPanel eyebrow="Automation intelligence" title="Cost by workflow"><BreakdownBars rows={workflowRows} money /></ChartPanel></div>
+
+    <section className="mx-ledger"><header><div><span>Source detail</span><h3>Attribution ledger</h3></div><Pill tone={sourceTone}>{status.toUpperCase()}</Pill></header><div className="mx-table-wrap"><table><thead><tr>{['Company','Team','Agent','Provider','Model','Tokens','Cost','Timestamp'].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>{filtered.slice(0, 100).map((row, index) => <tr key={index}>{[companyLabel(row.normalized_company_id || row.business_unit), teamLabel(row.normalized_team_id), row.agent_id || 'Unattributed', row.provider || 'Unavailable', row.actual_model || row.requested_model || 'Unavailable', row.total_tokens, row.actual_cost_usd, row.timestamp].map((value, cellIndex) => <td key={cellIndex}>{truthLabel(value)}</td>)}</tr>)}</tbody></table>{!filtered.length && <ChartEmpty title="No ledger records in this view" detail="Adjust the filters or wait for verified usage telemetry. No values are inferred." />}</div></section>
   </div>;
 }
 

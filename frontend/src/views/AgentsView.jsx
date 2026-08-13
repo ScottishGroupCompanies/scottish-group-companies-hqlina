@@ -11,8 +11,6 @@
  */
 import { useMemo, useState, useEffect, useCallback } from 'react';
 import AgentCard from '../components/AgentCard.jsx';
-import HeroOfficeScene from '../visual/HeroOfficeScene.jsx';
-import ViewSelector from '../components/ViewSelector.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { matchesCompany } from '../components/CompanyFilter.jsx';
@@ -255,7 +253,6 @@ const TAB_LABELS = { all: 'All', primary: 'Primary Agents', teams: 'Teams', work
 export default function AgentsView({ agents, usageLedger = [], onSelect, companyFilter, onNavigate }) {
   const [tab, setTab]           = useState('all');
   const [search, setSearch]     = useState('');
-  const [view, setView]         = useState('grid');
   const [teams, setTeams]       = useState(null);
   const [expandedTeams, setExpandedTeams] = useState({});
 
@@ -338,7 +335,6 @@ export default function AgentsView({ agents, usageLedger = [], onSelect, company
             {primaryCount} primary · {teamCount} teams · {workerCount} pipeline workers
           </div>
         </div>
-        <ViewSelector value={view} onChange={setView} includeDashboard={false} />
       </header>
 
       {/* Counters */}
@@ -399,15 +395,11 @@ export default function AgentsView({ agents, usageLedger = [], onSelect, company
                 <h3 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.06em' }}>
                   Primary Agents · {filteredPrimary.length}
                 </h3>
-                {view === 'workspace' ? (
-                  <HeroOfficeScene agents={filteredPrimary} onSelect={onSelect} selectedProfileId={null} />
-                ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 'var(--sp-3)' }}>
-                    {filteredPrimary.map(a => (
-                      <OperationalAgentCard key={a.profile_id} agent={{ ...a, display_name: primaryDisplayName(a), usage: agentUsageSummary(usageLedger, a.profile_id), error_state: sanitizeOperationalError(a.error_state) }} onSelect={onSelect} teamsById={teamsById} onNavigate={onNavigate} />
-                    ))}
-                  </div>
-                )}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 'var(--sp-3)' }}>
+                  {filteredPrimary.map(a => (
+                    <OperationalAgentCard key={a.profile_id} agent={{ ...a, display_name: primaryDisplayName(a), usage: agentUsageSummary(usageLedger, a.profile_id), error_state: sanitizeOperationalError(a.error_state) }} onSelect={onSelect} teamsById={teamsById} onNavigate={onNavigate} />
+                  ))}
+                </div>
               </section>
 
               {/* Specialized teams section */}

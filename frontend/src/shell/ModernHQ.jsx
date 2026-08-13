@@ -33,7 +33,7 @@ const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
 // Presentation Safe Mode — routes reachable from navigation. Any other
 // section value (a hidden route opened directly, or an invalid one) is
 // redirected to 'overview' so the app never shows a blank page or crash.
-const PRESENTATION_ROUTES = ['overview', 'companies', 'teams', 'agents', 'automations', 'content-pipeline', 'approvals', 'models', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters', 'agent-control'];
+const PRESENTATION_ROUTES = ['command-center', 'overview', 'companies', 'teams', 'agents', 'automations', 'content-pipeline', 'approvals', 'models', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters', 'agent-control'];
 function safeSection(s) {
   return PRESENTATION_ROUTES.includes(s) ? s : 'overview';
 }
@@ -46,7 +46,7 @@ export default function ModernHQ() {
     lastPoll, refresh, summary, freshnessStatus, snapshotGeneratedAt,
   } = data;
 
-  const [section, setSectionRaw] = useState('overview');
+  const [section, setSectionRaw] = useState('command-center');
   const setSection = (s) => setSectionRaw(safeSection(typeof s === 'function' ? s(section) : s));
   const [companyFilter, setCompanyFilter] = useState(() => loadCompanyFilter());
   const [defaultView, setDefaultView] = useState(loadDefaultView());
@@ -120,8 +120,8 @@ export default function ModernHQ() {
       />
 
       <main className="app-content">
-        {/* Sub-toolbar with company filter (persists across navigation) */}
-        <div style={{
+        {/* Legacy page toolbar; Command Center owns one canonical company scope. */}
+        {section !== 'command-center' && <div style={{
           display: 'flex', alignItems: 'center', gap: 12,
           padding: '12px 20px',
           borderBottom: '1px solid var(--border)',
@@ -136,9 +136,9 @@ export default function ModernHQ() {
           <button type="button" onClick={refresh} style={{ fontSize: 'var(--fs-xs)' }}>
             ↻ Refresh
           </button>
-        </div>
+        </div>}
 
-        <div style={{ padding: 20 }}>
+        <div className={section === 'command-center' ? 'app-view app-view--command' : 'app-view'}>
           {section === 'command-center' && (
             <OperationsProvider>
               <CommandCenterView
