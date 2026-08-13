@@ -122,6 +122,7 @@ from control_plane import (
     create_keyword_research_task,
 )
 from pydantic import BaseModel, ConfigDict, Field
+from supabase_auth import SupabaseAuthError, bearer_token, configured_auth, validate_user_jwt
 
 HOME        = Path.home()
 KANBAN_DB   = HOME / ".hermes" / "kanban.db"
@@ -131,6 +132,8 @@ SGC_WS      = HOME / ".hermes" / "sgc-workspace"
 HERMES_ROOT = HOME / ".hermes" / "hermes-agent"
 KEYWORD_RESEARCH_PROFILE = HOME / ".hermes" / "profiles" / KEYWORD_RESEARCH_AGENT_ID
 KEYWORD_RESEARCH_WORKSPACE = SGC_WS / "scottish-stained-glass" / "classes" / "keyword-research"
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
+SUPABASE_PUBLISHABLE_KEY = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
 
 SGC_PROFILES = {
     "sgc-director","ssg-brand-lead","ssg-church-restoration","ssg-classes",
@@ -1669,15 +1672,28 @@ class KeywordResearchAction(BaseModel):
     research_context: Optional[str] = Field(default=None, max_length=500)
 
 
+def require_control_auth(
+    authorization: Optional[str] = Header(None),
+    x_local_token: Optional[str] = Header(None),
+):
+    """Require Supabase user auth when configured, otherwise local-only auth."""
+    try:
+        config = configured_auth(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+        if config is not None:
+            return validate_user_jwt(bearer_token(authorization), config)
+        _require_local(x_local_token)
+        return {"mode": "local"}
+    except SupabaseAuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
+
+
 @app.post("/api/control/keyword-research")
 def request_keyword_research(
     payload: KeywordResearchAction,
     idempotency_key: str = Header(..., alias="Idempotency-Key"),
-    x_local_token: Optional[str] = Header(None),
-    _claims: dict = Depends(require_cf_auth),
+    _claims: dict = Depends(require_control_auth),
 ):
     """Create one allowlisted Hermes keyword-research task; never dispatch it."""
-    _require_local(x_local_token)
     try:
         return create_keyword_research_task(
             KeywordResearchRequest(

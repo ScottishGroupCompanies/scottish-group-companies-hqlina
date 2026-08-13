@@ -170,7 +170,7 @@ test('Operations API delegates semantic reads and never invents failure data', a
 
 test('all control operations fail explicitly without browser prompt credentials', async () => {
   const api = createControlApi();
-  for (const [name, operation] of Object.entries(api)) {
+  for (const [name, operation] of Object.entries(api).filter(([name]) => name !== 'requestKeywordResearch')) {
     await assert.rejects(operation({ token: 'ignored' }), error => {
       assert.equal(error.category, API_ERROR_CATEGORIES.NOT_CONFIGURED);
       assert.equal(error.endpoint, `control:${name}`);
@@ -179,5 +179,5 @@ test('all control operations fail explicitly without browser prompt credentials'
   }
   const source = await readFile(new URL('./controlApi.js', import.meta.url), 'utf8');
   assert.equal(/\bprompt\s*\(/.test(source), false);
-  assert.equal(/Authorization|Bearer|HQ_COMMAND_TOKEN/.test(source), false);
+  assert.equal(/HQ_COMMAND_TOKEN|X-Local-Token|HQ_LOCAL_TOKEN/.test(source), false);
 });

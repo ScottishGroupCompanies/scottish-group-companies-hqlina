@@ -28,6 +28,7 @@ import { useOperations } from '../app/OperationsProvider.js';
 import { CompaniesView, TeamsView, ContentPipelineView } from '../views/OperationsViews.jsx';
 import { operationalStatus, agentUsageSummary } from '../lib/operations.js';
 import { lazy, Suspense } from 'react';
+import { useAuth } from '../auth/AuthProvider.jsx';
 // Phase H: single canonical AI Headquarters
 const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
 
@@ -43,6 +44,7 @@ export default function ModernHQ() {
   const [section, setSectionRaw] = useState('command-center');
   const setSection = (s) => setSectionRaw(safeSection(typeof s === 'function' ? s(section) : s));
   const canonicalOperations = useOperations();
+  const auth = useAuth();
   const data = useHQData({ enabled: section !== 'agent-world' });
   const {
     agents, tasks, activity, approvals, metrics, automation,
@@ -117,6 +119,7 @@ export default function ModernHQ() {
             onJump={handleJump}
           />
         }
+        onSignOut={auth.signOut}
       />
 
       <Sidebar

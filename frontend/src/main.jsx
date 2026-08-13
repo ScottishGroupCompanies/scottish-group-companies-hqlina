@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import ModernHQ from './shell/ModernHQ.jsx';
 import SafeBoundary from './shell/SafeBoundary.jsx';
 import { OperationsProvider } from './app/OperationsProvider.js';
+import { AuthProvider } from './auth/AuthProvider.jsx';
+import AuthGate from './auth/AuthGate.jsx';
 import { OPERATIONS_MODES } from './domain/contracts.js';
 import './styles/tokens.css';
 import './styles/app.css';
@@ -22,9 +24,13 @@ const operationsMode = requestedMode === OPERATIONS_MODES.DEMO
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <SafeBoundary>
-      <OperationsProvider mode={operationsMode}>
-        <ModernHQ />
-      </OperationsProvider>
+      <AuthProvider>
+        <AuthGate>
+          <OperationsProvider mode={operationsMode}>
+            <ModernHQ />
+          </OperationsProvider>
+        </AuthGate>
+      </AuthProvider>
     </SafeBoundary>
   </StrictMode>,
 );

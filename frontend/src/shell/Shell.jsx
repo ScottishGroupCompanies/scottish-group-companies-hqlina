@@ -67,7 +67,7 @@ export function Clock() {
   );
 }
 
-export function Topbar({ apiOnline, dbAvailable, lastPoll, freshnessStatus, snapshotGeneratedAt, operationalStatus, onRefresh, commandBar }) {
+export function Topbar({ apiOnline, dbAvailable, lastPoll, freshnessStatus, snapshotGeneratedAt, operationalStatus, onRefresh, commandBar, onSignOut }) {
   const rawStatus = String(operationalStatus?.label || freshnessStatus || 'OFFLINE');
   const displayStatus = rawStatus === 'UNAVAILABLE' ? 'OFFLINE' : rawStatus;
   const status = displayStatus.toLowerCase();
@@ -76,6 +76,7 @@ export function Topbar({ apiOnline, dbAvailable, lastPoll, freshnessStatus, snap
       {commandBar}
       <div className={`topbar-status topbar-status--${status}`} title={operationalStatus?.reason || 'Operational status'}><i />{displayStatus}</div>
       <button className="topbar-refresh" type="button" onClick={onRefresh} title="Refresh operational data" aria-label="Refresh operational data">Refresh</button>
+      <button className="topbar-signout" type="button" onClick={onSignOut}>Sign out</button>
     </header>
   );
 }
