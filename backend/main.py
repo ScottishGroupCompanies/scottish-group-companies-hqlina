@@ -121,6 +121,12 @@ from control_plane import (
     KeywordResearchRequest,
     create_keyword_research_task,
 )
+from control_policy import (
+    AUTHORIZED_SUBJECTS_ENV,
+    KEYWORD_RESEARCH_CAPABILITY,
+    ControlAuthorizationError,
+    authorize_control,
+)
 from pydantic import BaseModel, ConfigDict, Field
 from supabase_auth import SupabaseAuthError, bearer_token, configured_auth, validate_user_jwt
 
@@ -1660,7 +1666,7 @@ def brain_graph(company: Optional[str] = None):
     return {"nodes": nodes, "edges": edges}
 
 
-# ── Write endpoints (local-only, requires HQ_LOCAL_TOKEN) ─────────────────
+# ── Authenticated and explicitly authorized control endpoint ──────────────
 
 class KeywordResearchAction(BaseModel):
     """The complete public payload for the single approved Phase 8C.1 action."""
@@ -1687,13 +1693,27 @@ def require_control_auth(
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
 
 
+def require_keyword_research_authorization(
+    claims: dict = Depends(require_control_auth),
+):
+    """Authorize the sole declared read-only HQ execution capability."""
+    try:
+        return authorize_control(
+            claims,
+            KEYWORD_RESEARCH_CAPABILITY,
+            authorized_subjects=os.environ.get(AUTHORIZED_SUBJECTS_ENV, ""),
+        )
+    except ControlAuthorizationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
+
+
 @app.post("/api/control/keyword-research")
 def request_keyword_research(
     payload: KeywordResearchAction,
     idempotency_key: str = Header(..., alias="Idempotency-Key"),
-    _claims: dict = Depends(require_control_auth),
+    _policy=Depends(require_keyword_research_authorization),
 ):
-    """Create one allowlisted Hermes keyword-research task; never dispatch it."""
+    """Create one authorized read-only Hermes keyword-research task; never dispatch it."""
     try:
         return create_keyword_research_task(
             KeywordResearchRequest(

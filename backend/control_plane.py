@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import os
 import re
 import sqlite3
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -111,6 +113,21 @@ def _load_hermes_kanban(hermes_root: Path) -> Any:
         raise ControlPlaneError(503, "hermes_runtime_unavailable") from exc
 
 
+@contextmanager
+def _creation_lock(db_path: Path):
+    """Serialize HQ task creation across local backend processes."""
+    import fcntl
+
+    lock_path = db_path.with_name(f".{db_path.name}.hq-control.lock")
+    descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
+
+
 def create_keyword_research_task(
     request: KeywordResearchRequest,
     idempotency_key: str,
@@ -134,35 +151,45 @@ def create_keyword_research_task(
     native_key = _native_idempotency_key(idempotency_key)
     connection = None
     try:
-        connection = kanban.connect(db_path)
-        existing = connection.execute(
-            "SELECT id, status FROM tasks WHERE idempotency_key = ? "
-            "AND status != 'archived' ORDER BY created_at DESC LIMIT 1",
-            (native_key,),
-        ).fetchone()
-        task_id = kanban.create_task(
-            connection,
-            title=f"Keyword research: {request.topic}",
-            body=_task_body(request),
-            assignee=AGENT_ID,
-            created_by=CREATED_BY,
-            workspace_kind="dir",
-            workspace_path=str(workspace_dir),
-            priority=5,
-            idempotency_key=native_key,
-            max_runtime_seconds=MAX_RUNTIME_SECONDS,
-            max_retries=MAX_RETRIES,
-        )
-        row = connection.execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()
-        if row is None:
-            raise ControlPlaneError(500, "task_creation_not_observable")
-        return {
-            "accepted": True,
-            "task_id": task_id,
-            "agent_id": AGENT_ID,
-            "status": row["status"],
-            "duplicate": existing is not None,
-        }
+        with _creation_lock(db_path):
+            connection = kanban.connect(db_path)
+            existing = connection.execute(
+                "SELECT id, status FROM tasks WHERE idempotency_key = ? "
+                "AND status != 'archived' ORDER BY created_at DESC LIMIT 1",
+                (native_key,),
+            ).fetchone()
+            if existing is not None:
+                return {
+                    "accepted": True, "task_id": existing["id"], "agent_id": AGENT_ID,
+                    "status": existing["status"], "duplicate": True,
+                }
+            active = connection.execute(
+                "SELECT id FROM tasks WHERE assignee = ? AND status NOT IN ('done', 'archived') "
+                "ORDER BY created_at DESC LIMIT 1",
+                (AGENT_ID,),
+            ).fetchone()
+            if active is not None:
+                raise ControlPlaneError(409, "keyword_research_already_active")
+            task_id = kanban.create_task(
+                connection,
+                title=f"Keyword research: {request.topic}",
+                body=_task_body(request),
+                assignee=AGENT_ID,
+                created_by=CREATED_BY,
+                workspace_kind="dir",
+                workspace_path=str(workspace_dir),
+                priority=5,
+                idempotency_key=native_key,
+                max_runtime_seconds=MAX_RUNTIME_SECONDS,
+                max_retries=MAX_RETRIES,
+            )
+            row = connection.execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if row is None:
+                raise ControlPlaneError(500, "task_creation_not_observable")
+            return {
+                "accepted": True, "task_id": task_id, "agent_id": AGENT_ID,
+                "status": row["status"], "duplicate": False,
+            }
     except ControlPlaneError:
         raise
     except (sqlite3.Error, OSError, ValueError) as exc:

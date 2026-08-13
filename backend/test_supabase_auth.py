@@ -8,6 +8,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 
 import main
+from control_policy import AUTHORIZED_SUBJECTS_ENV
 from supabase_auth import SupabaseAuthError, bearer_token, configured_auth, validate_user_jwt
 
 
@@ -75,6 +76,29 @@ class SupabaseAuthTests(unittest.TestCase):
             claims = main.require_control_auth(authorization="Bearer valid-user-jwt", x_local_token=None)
         self.assertEqual(claims["sub"], "user-1")
         validator.assert_called_once()
+
+    def test_authorized_and_unauthorized_valid_users_are_distinct(self):
+        authorized = "11111111-1111-4111-8111-111111111111"
+        with patch.dict(main.os.environ, {AUTHORIZED_SUBJECTS_ENV: authorized}, clear=False):
+            policy = main.require_keyword_research_authorization(
+                {"sub": authorized, "role": "authenticated"},
+            )
+            self.assertEqual(policy.risk_class, "read_only")
+            with self.assertRaises(main.HTTPException) as caught:
+                main.require_keyword_research_authorization({
+                    "sub": "22222222-2222-4222-8222-222222222222",
+                    "role": "authenticated",
+                })
+        self.assertEqual(caught.exception.status_code, 403)
+
+    def test_missing_authorization_configuration_fails_closed(self):
+        with patch.dict(main.os.environ, {}, clear=True):
+            with self.assertRaises(main.HTTPException) as caught:
+                main.require_keyword_research_authorization({
+                    "sub": "11111111-1111-4111-8111-111111111111",
+                    "role": "authenticated",
+                })
+        self.assertEqual(caught.exception.status_code, 503)
 
     def test_missing_all_authentication_is_rejected_in_local_mode(self):
         with patch.object(main, "SUPABASE_URL", ""), patch.object(main, "SUPABASE_PUBLISHABLE_KEY", ""), patch.object(main, "_local_token", return_value=None):

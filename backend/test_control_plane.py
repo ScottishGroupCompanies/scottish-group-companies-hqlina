@@ -1,6 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -84,7 +85,7 @@ class ControlPlaneTests(unittest.TestCase):
         for field, value in (
             ("command", "run-agent"), ("path", "/tmp/work"), ("profile", "other-agent"),
             ("provider", "arbitrary"), ("model", "arbitrary"), ("status", "completed"),
-            ("environment", {"KEY": "value"}),
+            ("environment", {"KEY": "value"}), ("capability", "publishing"),
         ):
             with self.subTest(field=field), self.assertRaises(ValidationError):
                 KeywordResearchAction.model_validate({**base, field: value})
@@ -121,6 +122,71 @@ class ControlPlaneTests(unittest.TestCase):
             self.assertEqual(row[0], AGENT_ID)
             self.assertEqual(row[1], str(workspace))
             self.assertIn("Do not publish", row[2])
+
+    def test_second_active_keyword_research_task_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "kanban.db"
+            connection = sqlite3.connect(db)
+            connection.execute(
+                "CREATE TABLE tasks (id TEXT, status TEXT, idempotency_key TEXT, assignee TEXT, "
+                "workspace_path TEXT, body TEXT, created_at INTEGER DEFAULT 0)"
+            )
+            connection.commit()
+            connection.close()
+            profile = root / "profile"
+            workspace = root / "workspace"
+            profile.mkdir()
+            workspace.mkdir()
+            (profile / "profile.yaml").write_text("name: test\n")
+            kwargs = dict(
+                db_path=db, profile_dir=profile, workspace_dir=workspace,
+                hermes_root=root, kanban_module=FakeKanban(),
+            )
+            create_keyword_research_task(self.request(), "phase8c3-request-0001", **kwargs)
+            with self.assertRaises(ControlPlaneError) as caught:
+                create_keyword_research_task(self.request(topic="another safe topic"), "phase8c3-request-0002", **kwargs)
+            self.assertEqual(caught.exception.status_code, 409)
+            self.assertEqual(caught.exception.code, "keyword_research_already_active")
+
+    def test_concurrent_requests_create_at_most_one_active_task(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "kanban.db"
+            connection = sqlite3.connect(db)
+            connection.execute(
+                "CREATE TABLE tasks (id TEXT, status TEXT, idempotency_key TEXT, assignee TEXT, "
+                "workspace_path TEXT, body TEXT, created_at INTEGER DEFAULT 0)"
+            )
+            connection.commit()
+            connection.close()
+            profile = root / "profile"
+            workspace = root / "workspace"
+            profile.mkdir()
+            workspace.mkdir()
+            (profile / "profile.yaml").write_text("name: test\n")
+            kwargs = dict(
+                db_path=db, profile_dir=profile, workspace_dir=workspace,
+                hermes_root=root, kanban_module=FakeKanban(),
+            )
+
+            def submit(index):
+                try:
+                    return create_keyword_research_task(
+                        self.request(topic=f"safe topic {index}"), f"phase8c3-concurrent-{index}", **kwargs,
+                    )
+                except ControlPlaneError as exc:
+                    return exc.code
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                results = list(executor.map(submit, (1, 2)))
+            self.assertEqual(sum(isinstance(item, dict) for item in results), 1)
+            self.assertEqual(results.count("keyword_research_already_active"), 1)
+            connection = sqlite3.connect(db)
+            self.assertEqual(connection.execute(
+                "SELECT COUNT(*) FROM tasks WHERE status IN ('ready', 'running')"
+            ).fetchone()[0], 1)
+            connection.close()
 
     def test_missing_profile_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:

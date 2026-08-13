@@ -82,7 +82,10 @@ cd frontend && npm install && npm run dev
 vercel dev
 ```
 
+### Hermes runtime supervision
+
+Production Hermes execution requires the normal continuously running gateway/dispatcher supervision so configured task timeouts are enforced. A manual single-dispatch validation is not an equivalent supervisor and can allow a worker to continue beyond its configured 300-second task timeout.
+
 ## License
 
 Proprietary — Scottish Group Companies
-
