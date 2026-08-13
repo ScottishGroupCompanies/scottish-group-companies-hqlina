@@ -173,6 +173,8 @@ export function defineAutomation(input) {
     enabled: typeof input.enabled === 'boolean' ? input.enabled : null,
     status: input.status || 'unknown',
     schedule: input.schedule || null,
+    nextRunAt: input.nextRunAt || null,
+    lastRunAt: input.lastRunAt || null,
   });
 }
 
@@ -187,6 +189,7 @@ export function defineCostRecord(input) {
     teamId: nullableId(input.teamId, 'CostRecord.teamId'),
     agentId: nullableId(input.agentId, 'CostRecord.agentId'),
     taskId: nullableId(input.taskId, 'CostRecord.taskId'),
+    workflowId: nullableId(input.workflowId, 'CostRecord.workflowId'),
     provider: input.provider || null,
     model: input.model || null,
     actualCostUsd: normalizeActualCost(input.actualCostUsd),

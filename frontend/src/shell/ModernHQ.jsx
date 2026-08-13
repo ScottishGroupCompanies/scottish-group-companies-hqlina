@@ -23,7 +23,7 @@ import SSGPipelineTeamView from '../views/SSGPipelineTeamView.jsx';
 import PFWTeamView from '../views/PFWTeamView.jsx';
 import AgentControlView from '../views/AgentControlView.jsx';
 import CommandCenterView from '../views/CommandCenterView.jsx';
-import { OperationsProvider } from '../app/OperationsProvider.js';
+import { useOperations } from '../app/OperationsProvider.js';
 import { CompaniesView, TeamsView, ContentPipelineView } from '../views/OperationsViews.jsx';
 import { operationalStatus, agentUsageSummary } from '../lib/operations.js';
 import { lazy, Suspense } from 'react';
@@ -33,12 +33,13 @@ const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
 // Presentation Safe Mode — routes reachable from navigation. Any other
 // section value (a hidden route opened directly, or an invalid one) is
 // redirected to 'overview' so the app never shows a blank page or crash.
-const PRESENTATION_ROUTES = ['command-center', 'overview', 'companies', 'teams', 'agents', 'automations', 'content-pipeline', 'approvals', 'models', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters', 'agent-control'];
+const PRESENTATION_ROUTES = ['command-center', 'overview', 'companies', 'teams', 'agents', 'tasks', 'automations', 'content-pipeline', 'approvals', 'models', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters', 'agent-control'];
 function safeSection(s) {
   return PRESENTATION_ROUTES.includes(s) ? s : 'overview';
 }
 
 export default function ModernHQ() {
+  const canonicalOperations = useOperations();
   const data = useHQData();
   const {
     agents, tasks, activity, approvals, metrics, automation,
@@ -60,6 +61,7 @@ export default function ModernHQ() {
 
   const approvalCount = (approvals?.approvals || approvals || []).length;
   const operational = operationalStatus(agents, automation?.all_crons || automation?.automations || [], freshnessStatus);
+  const canonicalSections = new Set(['command-center', 'agents', 'tasks', 'teams', 'automations', 'models']);
 
   /* Map command-bar jumps to section + selection */
   function handleJump(kind, id) {
@@ -133,19 +135,17 @@ export default function ModernHQ() {
             compact
           />
           <div style={{ flex: 1 }} />
-          <button type="button" onClick={refresh} style={{ fontSize: 'var(--fs-xs)' }}>
+          <button type="button" onClick={canonicalSections.has(section) ? canonicalOperations.refresh : refresh} style={{ fontSize: 'var(--fs-xs)' }}>
             ↻ Refresh
           </button>
         </div>}
 
         <div className={section === 'command-center' ? 'app-view app-view--command' : 'app-view'}>
           {section === 'command-center' && (
-            <OperationsProvider>
-              <CommandCenterView
-                onNavigate={setSection}
-                onSelectAgent={selectCanonicalAgent}
-              />
-            </OperationsProvider>
+            <CommandCenterView
+              onNavigate={setSection}
+              onSelectAgent={selectCanonicalAgent}
+            />
           )}
           {section === 'overview' && (
             <OverviewView
@@ -166,24 +166,13 @@ export default function ModernHQ() {
             />
           )}
           {section === 'companies' && <CompaniesView agents={agents} automations={automation?.all_crons || automation?.automations || []} activity={activity} />}
-          {section === 'teams' && <TeamsView agents={agents} automations={automation?.all_crons || automation?.automations || []} runtimeTeams={automation?.teams || []} />}
+          {section === 'teams' && <TeamsView />}
           {section === 'content-pipeline' && <ContentPipelineView automations={automation?.all_crons || automation?.automations || []} outputs={outputs} approvals={approvals?.approvals || []} />}
           {section === 'agents' && (
-            <AgentsView
-              agents={filteredAgents}
-              usageLedger={usageLedger}
-              onSelect={setSelectedAgent}
-              companyFilter={companyFilter}
-              onNavigate={setSection}
-            />
+            <AgentsView onSelect={selectCanonicalAgent} companyFilter={companyFilter} />
           )}
           {section === 'tasks' && (
-            <TasksView
-              tasks={tasks}
-              agents={filteredAgents}
-              companyFilter={companyFilter}
-              onSelect={() => {}}
-            />
+            <TasksView companyFilter={companyFilter} />
           )}
           {section === 'approvals' && (
             <ApprovalsView
@@ -202,7 +191,7 @@ export default function ModernHQ() {
             />
           )}
           {section === 'automations' && (
-            <AutomationsView automation={automation} />
+            <AutomationsView />
           )}
           {section === 'reports' && (
             <ReportsView

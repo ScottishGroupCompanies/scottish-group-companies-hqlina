@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import ModernHQ from './shell/ModernHQ.jsx';
 import SafeBoundary from './shell/SafeBoundary.jsx';
+import { OperationsProvider } from './app/OperationsProvider.js';
 import './styles/tokens.css';
 import './styles/app.css';
 import './visual/visual.css';
@@ -14,7 +15,9 @@ import './styles/pipeline-operations.css';
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <SafeBoundary>
-      <ModernHQ />
+      <OperationsProvider>
+        <ModernHQ />
+      </OperationsProvider>
     </SafeBoundary>
   </StrictMode>,
 );

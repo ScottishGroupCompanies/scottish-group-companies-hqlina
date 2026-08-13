@@ -225,6 +225,8 @@ export function normalizeOperationalSnapshot(snapshot = {}, options = {}) {
       enabled: item.enabled,
       status: normalizeStatus(item.status || item.healthStatus || item.result),
       schedule: item.schedule || item.scheduleMountain || null,
+      nextRunAt: item.nextRunAt || item.next_run || item.next_run_at || null,
+      lastRunAt: item.lastRunAt || item.last_run || item.last_run_at || null,
     })];
   });
 
@@ -232,6 +234,7 @@ export function normalizeOperationalSnapshot(snapshot = {}, options = {}) {
     id, ...owner, teamId,
     agentId: resolveAgent({ id: item.agentId || item.agent_id, agent: item.agent })?.id || null,
     taskId: item.taskId || item.task_id || null,
+    workflowId: item.workflowId || item.workflow_id || item.taskType || item.task_type || item.policy_id || null,
     provider: item.provider || null,
     model: item.model || null,
     actualCostUsd: item.actualCostUsd ?? item.actualAttributableCost ?? item.actual_cost_usd,

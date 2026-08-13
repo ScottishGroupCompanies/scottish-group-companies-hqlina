@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "test": "node --test src/lib/operations.test.js src/domain/contracts.test.js src/domain/operationsViewModel.test.js src/api/httpClient.test.js src/app/operationsStore.test.js src/views/commandCenterModel.test.js",
+    "test": "node --test src/lib/operations.test.js src/domain/contracts.test.js src/domain/operationsViewModel.test.js src/api/httpClient.test.js src/app/operationsStore.test.js src/views/commandCenterModel.test.js src/views/operationsScreenModels.test.js",
     "preview": "vite preview"
   },
   "dependencies": {
