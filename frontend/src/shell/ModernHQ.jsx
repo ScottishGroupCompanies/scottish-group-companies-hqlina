@@ -21,7 +21,6 @@ import SettingsView, { loadDefaultView } from '../views/SettingsView.jsx';
 import CompanyFilter from '../components/CompanyFilter.jsx';
 import SSGPipelineTeamView from '../views/SSGPipelineTeamView.jsx';
 import PFWTeamView from '../views/PFWTeamView.jsx';
-import AgentControlView from '../views/AgentControlView.jsx';
 import CommandCenterView from '../views/CommandCenterView.jsx';
 import AgentWorldView from '../views/AgentWorldView.jsx';
 import { useOperations } from '../app/OperationsProvider.js';
@@ -35,7 +34,7 @@ const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
 // Presentation Safe Mode — routes reachable from navigation. Any other
 // section value (a hidden route opened directly, or an invalid one) is
 // redirected to 'overview' so the app never shows a blank page or crash.
-const PRESENTATION_ROUTES = ['command-center', 'agent-world', 'overview', 'companies', 'teams', 'agents', 'tasks', 'automations', 'content-pipeline', 'approvals', 'models', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters', 'agent-control'];
+const PRESENTATION_ROUTES = ['command-center', 'agent-world', 'overview', 'companies', 'teams', 'agents', 'tasks', 'automations', 'content-pipeline', 'approvals', 'models', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters'];
 function safeSection(s) {
   return PRESENTATION_ROUTES.includes(s) ? s : 'overview';
 }
@@ -229,9 +228,6 @@ export default function ModernHQ() {
           {section === 'pfw-pipeline' && (
             <PFWTeamView />
           )}
-          {section === 'agent-control' && (
-            <AgentControlView />
-          )}
         </div>
       </main>
 
@@ -251,7 +247,6 @@ export default function ModernHQ() {
       {selectedAgentDetail && (
         <AgentInspector
           agent={selectedAgentDetail}
-          agents={agents}
           recentTasks={selectedAgentDetail.recent}
           cronJobs={(automation?.all_crons || automation?.cron_summary || []).filter(j =>
                     j.managed_by?.includes?.(selectedAgentDetail.profile_id)

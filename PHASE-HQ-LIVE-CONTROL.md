@@ -1,5 +1,7 @@
 # Phase HQ-LIVE-CONTROL — Implementation Guide
 
+> **Retired architecture.** This document records the former `HQ_COMMAND_TOKEN` and Vercel Redis command-queue design. Those endpoints and the browser token prompt were removed in Phase 9B. The supported control path is Supabase Auth → server authorization/`control_policy` → Hermes Kanban → runtime telemetry → canonical `OperationsProvider`. The remaining document is historical and must not be used as current operating instructions.
+
 ## Overview
 
 This phase converts Scottish Group HQ into a live control center with:

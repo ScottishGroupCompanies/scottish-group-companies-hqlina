@@ -242,11 +242,6 @@ STATUS_MAP = {
     "completed":"COMPLETED","archived":"ARCHIVED","failed":"FAILED","cancelled":"FAILED",
 }
 
-ALL_AGENT_IDS = SGC_PROFILES | set(PFW_SOCIAL_AGENTS.keys())
-VALID_PRIORITIES = {0: 0, 1: 5, 2: 10, "low": 0, "normal": 5, "high": 10, 0.0: 0, 5.0: 5, 10.0: 10}
-APPROVAL_KINDS = {"none": None, "brand_lead": "brand_lead_review",
-                   "director": "director_review", "owner": "karel_review"}
-
 app = FastAPI(title="SGC HQ API", version="2.1.0", docs_url="/api/docs")
 app.add_middleware(CORSMiddleware,
     allow_origins=[
@@ -299,18 +294,6 @@ def get_db() -> Optional[sqlite3.Connection]:
         conn = sqlite3.connect(f"file:{KANBAN_DB}?mode=ro", uri=True,
                                timeout=3, check_same_thread=False)
         conn.row_factory = sqlite3.Row
-        return conn
-    except sqlite3.OperationalError:
-        return None
-
-def get_rw_db(timeout: float = 5.0) -> Optional[sqlite3.Connection]:
-    """Short-lived write connection for POST endpoints only. Closes after insert."""
-    if not KANBAN_DB.exists(): return None
-    try:
-        conn = sqlite3.connect(str(KANBAN_DB), timeout=timeout, check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA synchronous=NORMAL")
         return conn
     except sqlite3.OperationalError:
         return None
@@ -1729,193 +1712,6 @@ def request_keyword_research(
         )
     except ControlPlaneError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
-
-def _new_task_id(prefix: str = "hq") -> str:
-    return f"{prefix}-{int(time.time())}-{int.from_bytes(os.urandom(2), 'big'):x}"
-
-
-@app.post("/api/tasks")
-def post_task(payload: dict, x_local_token: Optional[str] = Header(None)):
-    """
-    Create a real task in kanban.db and emit a `created` task_event.
-
-    Auth: X-Local-Token header must match HQ_LOCAL_TOKEN in ~/.hermes/.env.
-    Bind: 127.0.0.1 only (set at process start).
-    Write strategy: short-lived `mode=rw` connection, BEGIN IMMEDIATE,
-    INSERT into tasks, INSERT task_event(kind='created'), COMMIT, close.
-    """
-    _require_local(x_local_token)
-
-    agent_id = (payload.get("agent_id") or "").strip()
-    if agent_id not in ALL_AGENT_IDS:
-        raise HTTPException(400, f"Unknown agent_id: {agent_id!r}")
-    title = (payload.get("title") or "").strip()
-    if not title:
-        raise HTTPException(400, "title is required")
-    company = (payload.get("company") or "").strip()
-    priority_in = payload.get("priority", 5)
-    if isinstance(priority_in, str):
-        priority = VALID_PRIORITIES.get(priority_in.lower(), 5)
-    else:
-        priority = int(priority_in) if priority_in is not None else 5
-    priority = max(0, min(10, priority))
-    approval_required = bool(payload.get("approval_required", False))
-    approval_kind = (payload.get("approval_level") or "none")
-    block_kind = APPROVAL_KINDS.get(approval_kind) if approval_required else None
-    instructions = (payload.get("instructions") or "").strip()
-    output_destination = (payload.get("output_destination") or "").strip() or None
-    publish_destination = (payload.get("publish_destination") or "").strip() or None
-    task_type = (payload.get("task_type") or "general").strip().lower()
-    related_urls = payload.get("related_urls") or []
-    if not isinstance(related_urls, list):
-        related_urls = []
-    due_at = payload.get("due_at")
-    model = (payload.get("model") or "").strip() or None
-    files_ctx = (payload.get("files") or "").strip() or None
-
-    VALID_TASK_TYPES = {
-        "research", "blog_writing", "social_post", "image_generation",
-        "video_production", "website_update", "seo", "qa_review",
-        "publish", "general",
-    }
-    if task_type not in VALID_TASK_TYPES:
-        raise HTTPException(400, f"Invalid task_type: {task_type!r}. Allowed: {sorted(VALID_TASK_TYPES)}")
-
-    body_parts = []
-    if task_type and task_type != "general":
-        body_parts.append(f"## Task type\n{task_type}")
-    if instructions: body_parts.append("## Instructions\n" + instructions)
-    if output_destination: body_parts.append(f"## Output destination\n{output_destination}")
-    if publish_destination: body_parts.append(f"## Publish destination\n{publish_destination}")
-    if related_urls: body_parts.append("## Related URLs\n" + "\n".join(f"- {u}" for u in related_urls))
-    if model: body_parts.append(f"## Preferred model\n{model}")
-    if files_ctx: body_parts.append("## Related context\n" + files_ctx)
-    if due_at: body_parts.append(f"## Due\n{due_at}")
-    body = "\n\n".join(body_parts) or None
-
-    task_id = _new_task_id("hq")
-    created_at = int(time.time())
-    started_at = int(time.time()) if block_kind is None else None
-
-    conn = get_rw_db(timeout=5.0)
-    if conn is None:
-        raise HTTPException(503, "Database unavailable")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        conn.execute(
-            "INSERT INTO tasks (id,title,body,assignee,status,priority,created_by,"
-            "created_at,started_at,workspace_kind,workspace_path,claim_lock,claim_expires,"
-            "tenant,result,idempotency_key,consecutive_failures,worker_pid,"
-            "max_runtime_seconds,last_heartbeat_at,current_run_id,workflow_template_id,"
-            "current_step_key,skills,max_retries,branch_name,model_override,session_id,"
-            "project_id,goal_mode,goal_max_turns,block_kind,block_recurrences) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                task_id, title, body, agent_id,
-                "todo" if block_kind is None else "blocked",
-                priority,
-                "hq-dashboard",
-                created_at, started_at,
-                "scratch", None, None, None,
-                None, None, None, 0, None,
-                None, None, None, None,
-                None, None, None, None, None, None, None,
-                0, None, block_kind, 0,
-            ),
-        )
-        event_payload = json.dumps({
-            "assignee": agent_id,
-            "status":    "todo" if block_kind is None else "blocked",
-            "title":     title,
-            "source":    "hq-dashboard",
-            "approval_required": approval_required,
-            "company":   company or None,
-            "model":     model,
-            "task_type": task_type,
-            "output_destination": output_destination,
-            "publish_destination": publish_destination,
-            "related_urls": related_urls,
-        })
-        conn.execute(
-            "INSERT INTO task_events (task_id,kind,payload,created_at) VALUES (?,?,?,?)",
-            (task_id, "created", event_payload, created_at),
-        )
-        conn.commit()
-        return {
-            "ok": True,
-            "task_id": task_id,
-            "status":  "todo" if block_kind is None else "blocked",
-            "created_at": created_at,
-            "assignee": agent_id,
-            "approval_required": approval_required,
-            "block_kind": block_kind,
-        }
-    except sqlite3.OperationalError as e:
-        conn.rollback()
-        msg = str(e).lower()
-        if "locked" in msg or "busy" in msg:
-            raise HTTPException(503, f"Database is busy (dispatcher may be writing). Try again. ({e})")
-        raise HTTPException(500, f"Database error: {e}")
-    except Exception as e:
-        conn.rollback()
-        raise HTTPException(500, f"Task creation failed: {e}")
-    finally:
-        conn.close()
-
-
-@app.post("/api/agents/{profile_id}/{action}")
-def post_agent_action(profile_id: str, action: str, payload: Optional[dict] = None,
-                       x_local_token: Optional[str] = Header(None)):
-    """
-    Record a `command` task_event against the agent's most recent active task.
-    Does NOT mutate dispatcher state — the dispatcher reads command events
-    from the events log and reacts. Frontend shows success only after this
-    endpoint returns ok=true.
-    """
-    _require_local(x_local_token)
-    if profile_id not in ALL_AGENT_IDS:
-        raise HTTPException(400, f"Unknown agent: {profile_id!r}")
-    valid_actions = {"pause", "resume", "cancel", "retry", "send_to_approval", "approve", "reject", "request_status"}
-    if action not in valid_actions:
-        raise HTTPException(400, f"Unknown action: {action!r}")
-
-    now = int(time.time())
-    conn = get_rw_db(timeout=5.0)
-    if conn is None:
-        raise HTTPException(503, "Database unavailable")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        target = conn.execute(
-            "SELECT id FROM tasks WHERE assignee=? "
-            "AND status IN ('running','blocked','todo') "
-            "ORDER BY created_at DESC LIMIT 1",
-            (profile_id,)).fetchone()
-        if not target:
-            conn.rollback()
-            return {"ok": False, "reason": "no_active_task", "detail": f"No running/blocked/todo task for {profile_id}"}
-        task_id = target["id"]
-        event_payload = json.dumps({
-            "command": action, "author": "hq-dashboard",
-            "feedback": (payload or {}).get("feedback"),
-        })
-        conn.execute(
-            "INSERT INTO task_events (task_id,kind,payload,created_at) VALUES (?,?,?,?)",
-            (task_id, "command", event_payload, now),
-        )
-        conn.commit()
-        return {
-            "ok": True, "action": action, "task_id": task_id,
-            "queued_at": now, "detail": "Dispatcher will pick up the command event.",
-        }
-    except sqlite3.OperationalError as e:
-        conn.rollback()
-        msg = str(e).lower()
-        if "locked" in msg or "busy" in msg:
-            raise HTTPException(503, f"Database busy. Try again. ({e})")
-        raise HTTPException(500, f"Database error: {e}")
-    finally:
-        conn.close()
-
 
 # ── Outputs / Deliverables (read-only scan of real directories) ───────────
 
@@ -3400,110 +3196,6 @@ def get_ssg_blog_pipeline_workflow(workflow_id: str):
     return state
 
 
-@app.post("/api/ssg-blog-pipeline/workflows/{workflow_id}/approve")
-def approve_ssg_blog_workflow(workflow_id: str, authorization: Optional[str] = Header(None)):
-    """Approve a workflow — advances it from 'Waiting for approval' to 'Approved'."""
-    token = os.environ.get("HQ_LOCAL_TOKEN", "")
-    if authorization != f"Bearer {token}":
-        raise HTTPException(status_code=403, detail="Unauthorized")
-    wf_dir = SSG_BLOG_WORKFLOWS / workflow_id
-    state_file = wf_dir / "workflow-state.json"
-    if not state_file.exists():
-        raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
-    try:
-        state = json.loads(state_file.read_text())
-        if state.get("current_stage") != "Waiting for approval":
-            raise HTTPException(status_code=400, detail=f"Workflow is in stage '{state.get('current_stage')}', not 'Waiting for approval'")
-        state["current_stage"] = "Approved"
-        state["approval_status"] = "APPROVED"
-        state["schedule"]["approved_at"] = datetime.now(timezone.utc).isoformat()
-        state["updated_at"] = datetime.now(timezone.utc).isoformat()
-        state["stages_completed"].append({
-            "stage": "Approved",
-            "completed_at": state["updated_at"],
-            "agent": "human (HQ approval)",
-        })
-        state_file.write_text(json.dumps(state, indent=2))
-        return {"status": "approved", "workflow_id": workflow_id, "next_stage": "Ready to publish"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/api/ssg-blog-pipeline/workflows/{workflow_id}/reject")
-def reject_ssg_blog_workflow(workflow_id: str, authorization: Optional[str] = Header(None)):
-    """Reject a workflow with feedback — returns it to the previous agent."""
-    token = os.environ.get("HQ_LOCAL_TOKEN", "")
-    if authorization != f"Bearer {token}":
-        raise HTTPException(status_code=403, detail="Unauthorized")
-    wf_dir = SSG_BLOG_WORKFLOWS / workflow_id
-    state_file = wf_dir / "workflow-state.json"
-    if not state_file.exists():
-        raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
-    try:
-        state = json.loads(state_file.read_text())
-        state["current_stage"] = "Failed"
-        state["approval_status"] = "REJECTED"
-        state["updated_at"] = datetime.now(timezone.utc).isoformat()
-        state_file.write_text(json.dumps(state, indent=2))
-        return {"status": "rejected", "workflow_id": workflow_id}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/api/ssg-blog-pipeline/workflows/{workflow_id}/mark-published")
-def mark_ssg_blog_workflow_published(workflow_id: str, authorization: Optional[str] = Header(None)):
-    """Mark a workflow as manually published after Lovable deploy is confirmed.
-    Requires: live_url in request body (or query param).
-    Sets stage → Published, records publication timestamp and live URL.
-    """
-    token = os.environ.get("HQ_LOCAL_TOKEN", "")
-    if authorization != f"Bearer {token}":
-        raise HTTPException(status_code=403, detail="Unauthorized")
-    wf_dir = SSG_BLOG_WORKFLOWS / workflow_id
-    state_file = wf_dir / "workflow-state.json"
-    if not state_file.exists():
-        raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
-    try:
-        state = json.loads(state_file.read_text())
-        now = datetime.now(timezone.utc).isoformat()
-        state["current_stage"] = "Published"
-        state["schedule"]["published_at"] = now
-        state["updated_at"] = now
-        state["stages_completed"].append({
-            "stage": "Published",
-            "completed_at": now,
-            "agent": "human (manual Lovable publish confirmed)"
-        })
-        state_file.write_text(json.dumps(state, indent=2))
-
-        # Update pipeline-config consecutive_successes counter
-        cfg_file = SSG_BLOG_DIR / "pipeline-config.json"
-        if cfg_file.exists():
-            try:
-                cfg = json.loads(cfg_file.read_text())
-                cfg["consecutive_successes"] = cfg.get("consecutive_successes", 0) + 1
-                cfg["updated_at"] = now
-                cfg_file.write_text(json.dumps(cfg, indent=2))
-            except Exception:
-                pass  # non-fatal
-
-        return {
-            "status": "published",
-            "workflow_id": workflow_id,
-            "published_at": now,
-            "consecutive_successes": json.loads(cfg_file.read_text()).get("consecutive_successes", 1) if cfg_file.exists() else 1,
-            "auto_publish_eligible_after": 5,
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
 @app.get("/api/ssg-blog-pipeline/ready-for-publish")
 def get_ssg_blog_ready_for_publish():
     """Return the publication package for the current workflow if it is Ready for manual publish.
@@ -3561,8 +3253,7 @@ def get_ssg_blog_ready_for_publish():
             "2. Lovable will show the new commits from the external push\n"
             "3. Click Publish / Deploy to production\n"
             "4. Wait 1–3 minutes for the Cloudflare Workers build to complete\n"
-            "5. Verify: https://classes.scottishstainedglass.com/blog/" + state.get('article_id', '') + "\n"
-            "6. Call POST /api/ssg-blog-pipeline/workflows/" + wf_id + "/mark-published to record completion"
+            "5. Verify: https://classes.scottishstainedglass.com/blog/" + state.get('article_id', '')
         ),
         "actions": [
             "Open Draft",
@@ -3571,7 +3262,6 @@ def get_ssg_blog_ready_for_publish():
             "View SEO Report",
             "View Editorial QA",
             "View Full Report",
-            "Mark as Published Manually",
         ],
     }
 

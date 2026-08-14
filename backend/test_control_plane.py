@@ -13,7 +13,7 @@ from control_plane import (
     create_keyword_research_task,
     validate_request,
 )
-from main import KeywordResearchAction
+from main import KeywordResearchAction, app
 
 
 class FakeKanban:
@@ -53,6 +53,21 @@ class ControlPlaneTests(unittest.TestCase):
 
     def test_only_canonical_agent_is_allowed(self):
         self.assert_rejected(self.request(agent_id="ssg-classes-blog-writer"), code="agent_not_allowed")
+
+    def test_legacy_task_and_agent_writes_are_removed_but_keyword_research_remains(self):
+        write_routes = {
+            (route.path, method)
+            for route in app.routes
+            for method in getattr(route, "methods", set())
+            if method in {"POST", "PUT", "PATCH", "DELETE"}
+        }
+        self.assertIn(("/api/control/keyword-research", "POST"), write_routes)
+        self.assertNotIn(("/api/tasks", "POST"), write_routes)
+        self.assertNotIn(("/api/agents/{profile_id}/{action}", "POST"), write_routes)
+        self.assertNotIn(("/api/ssg-blog-pipeline/workflows/{workflow_id}/approve", "POST"), write_routes)
+        self.assertNotIn(("/api/ssg-blog-pipeline/workflows/{workflow_id}/reject", "POST"), write_routes)
+        self.assertNotIn(("/api/ssg-blog-pipeline/workflows/{workflow_id}/mark-published", "POST"), write_routes)
+        self.assertEqual(write_routes, {("/api/control/keyword-research", "POST")})
 
     def test_idempotency_key_is_required_and_constrained(self):
         self.assert_rejected(key="short", code="invalid_idempotency_key")

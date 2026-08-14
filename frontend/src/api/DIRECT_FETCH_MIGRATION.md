@@ -1,5 +1,7 @@
 # Direct network request migration inventory
 
+> Phase 9B removed the legacy `AgentControlView`, browser `HQ_COMMAND_TOKEN` prompt, `/api/admin/commands` queue, and active inspector task/agent write calls. Historical inventory entries below describe the pre-removal state. The supported browser control path is the authenticated, authorized `/api/control/keyword-research` boundary; canonical operational state continues through `OperationsProvider`.
+
 Foundation 03 inventory only. No listed runtime caller has been migrated.
 
 There are **15 raw `fetch()` implementation sites** under `frontend/src`.
