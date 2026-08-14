@@ -19,6 +19,8 @@ Live operations dashboard for Scottish Group Companies AI agents, workflows, and
 - **Operations reads**: canonical snapshot → canonical `OperationsProvider`
 - **Browser control**: Supabase Auth → server authorization and `control_policy` → Hermes Kanban → runtime telemetry → canonical `OperationsProvider`
 
+Production browser control uses a dedicated HTTPS origin configured with `VITE_CONTROL_API_BASE_URL`; canonical/read APIs remain on the Vercel origin. Backend CORS accepts only explicitly configured frontend origins. See [PRODUCTION-OPERATIONS-RUNBOOK.md](PRODUCTION-OPERATIONS-RUNBOOK.md) and the sanitized templates under `ops/production/`.
+
 The sole browser-executable control is read-only keyword research for `ssg-classes-keyword-research`. Publishing, email, messaging, deployment, and external-write capabilities are not available through the HQ control plane.
 
 ### Post-Phase 9 boundaries
@@ -78,14 +80,11 @@ Live metrics require cloud storage integration:
 - Higgsfield credits API
 - Hermes cron run history
 
-## Environment Variables
+## Environment variables
 
-No secrets required for basic operation. All configuration is static.
+Sanitized, value-free templates for the frontend, control backend, and snapshot boundary are under `ops/production/`. Production secrets and operator identifiers remain in protected machine/platform configuration and must never be committed.
 
-For live data integration (future):
-- `OPENROUTER_API_KEY` (read-only ledger access)
-- `HIGGSFIELD_API_KEY` (credits API)
-- `DATABASE_URL` (run history storage)
+Tracked environment files may contain only intentional public configuration or empty placeholders. Service-role/provider keys, HMAC secrets, operator UUIDs, OIDC tokens, database passwords, and other credentials belong exclusively in protected deployment or machine environment stores.
 
 ## Development
 

@@ -17,7 +17,8 @@ venv/
 *.env.local
 *.env.*.local
 
-# Except production config (no secrets, safe to commit)
+# Only sanitized, value-free templates or intentional public configuration may
+# be tracked here. Deployment credentials always remain in protected stores.
 !frontend/.env.production
 !.env.production
 

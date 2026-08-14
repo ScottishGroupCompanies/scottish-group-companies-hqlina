@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 import { API_ERROR_CATEGORIES, ApiError } from './apiErrors.js';
-import { createControlApi } from './controlApi.js';
+import { configuredControlBase, createControlApi } from './controlApi.js';
 import {
   CONTEXT_MAX_LENGTH,
   createIdempotencyKey,
@@ -51,6 +51,19 @@ test('control API represents omitted optional context as null', async () => {
     topic: 'glass class projects', accessToken: 'user-jwt', idempotencyKey: 'unique-request-key',
   });
   assert.equal(calls[0][1].research_context, null);
+});
+
+test('control API base is separate, absolute, and HTTPS in production', () => {
+  assert.equal(configuredControlBase({
+    PROD: true,
+    VITE_API_BASE_URL: '/api',
+    VITE_CONTROL_API_BASE_URL: 'https://control.example.test',
+  }), 'https://control.example.test');
+  assert.equal(configuredControlBase({ PROD: true, VITE_API_BASE_URL: '/api' }), null);
+  assert.equal(configuredControlBase({ PROD: true, VITE_CONTROL_API_BASE_URL: 'http://control.example.test' }), null);
+  assert.equal(configuredControlBase({ PROD: false, VITE_CONTROL_API_BASE_URL: '/api' }), null);
+  assert.equal(configuredControlBase({ PROD: false, VITE_CONTROL_API_BASE_URL: 'ftp://control.example.test' }), null);
+  assert.equal(configuredControlBase({ PROD: false, VITE_CONTROL_API_BASE_URL: 'http://127.0.0.1:8765' }), 'http://127.0.0.1:8765');
 });
 
 test('authentication and backend failures are safe and never imply working state', () => {

@@ -31,7 +31,7 @@ def _response(handler, status: int, body: dict):
 
 
 def _secret():
-    return os.environ.get("SGC_HQ_INGEST_SECRET", "") or os.environ.get("HERMES_INGEST_TOKEN", "")
+    return os.environ.get("SGC_HQ_INGEST_SECRET", "")
 
 
 def _valid_signature(secret: str, timestamp: str, nonce: str, body: bytes, signature: str) -> bool:

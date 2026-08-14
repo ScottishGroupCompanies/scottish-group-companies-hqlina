@@ -9,110 +9,6 @@ from pathlib import Path
 from typing import Optional
 from fastapi import Depends, FastAPI, HTTPException, Header, Request, Response
 
-# ── CF Access JWT validation (Phase G.4) — full RS256 via PyJWT ──────────────
-# When Cloudflare Access is configured, the backend validates Cf-Access-Jwt-Assertion
-# with full RS256 cryptographic signature verification against CF's public JWKS.
-#
-# To activate, set in the backend environment (never in frontend):
-#   CF_ACCESS_TEAM_DOMAIN=<your-team>.cloudflareaccess.com
-#   CF_ACCESS_AUD=<application audience tag from CF Zero Trust dashboard>
-#
-# Without these vars the backend runs in dev-bypass mode (no JWT required).
-CF_ACCESS_TEAM = os.environ.get("CF_ACCESS_TEAM_DOMAIN", "")
-CF_ACCESS_AUD  = os.environ.get("CF_ACCESS_AUD", "")
-_CF_JWKS_CACHE: dict = {}  # {url: (public_keys_list, fetched_at)}
-
-def _fetch_cf_public_keys(team: str) -> list:
-    """Fetch CF Access RS256 public keys from JWKS endpoint (cached 1h)."""
-    url = f"https://{team}/cdn-cgi/access/certs"
-    cached = _CF_JWKS_CACHE.get(url)
-    if cached and (time.time() - cached[1]) < 3600:
-        return cached[0]
-    try:
-        with urllib.request.urlopen(url, timeout=5) as r:
-            jwks = json.load(r)
-        # Convert JWKS to PyJWT public key objects
-        try:
-            import jwt as _jwt
-            from jwt.algorithms import RSAAlgorithm
-            keys = [
-                RSAAlgorithm.from_jwk(json.dumps(k))
-                for k in jwks.get("keys", [])
-                if k.get("use") == "sig"
-            ]
-        except Exception:
-            keys = []
-        _CF_JWKS_CACHE[url] = (keys, time.time())
-        return keys
-    except Exception:
-        return []
-
-def validate_cf_jwt(cf_jwt: Optional[str]) -> Optional[dict]:
-    """
-    Validate Cf-Access-Jwt-Assertion header.
-
-    Dev mode (CF_ACCESS_TEAM_DOMAIN unset): pass-through — returns {}.
-    Prod mode: full RS256 signature verification via PyJWT + CF JWKS.
-      Validates: signature, issuer, audience, expiration.
-      Rejects: missing JWT, malformed JWT, expired JWT, wrong audience,
-               wrong issuer, invalid signature.
-    Returns decoded claims dict on success, None on rejection.
-    """
-    if not CF_ACCESS_TEAM or not CF_ACCESS_AUD:
-        return {}  # Dev bypass — CF Access not configured
-
-    if not cf_jwt:
-        return None  # CF Access active but JWT absent — reject
-
-    try:
-        import jwt as _jwt
-        public_keys = _fetch_cf_public_keys(CF_ACCESS_TEAM)
-        if not public_keys:
-            # JWKS fetch failed — fail closed (deny access)
-            return None
-
-        last_err = None
-        for pub_key in public_keys:
-            try:
-                payload = _jwt.decode(
-                    cf_jwt,
-                    pub_key,
-                    algorithms=["RS256"],
-                    audience=CF_ACCESS_AUD,
-                    issuer=f"https://{CF_ACCESS_TEAM}",
-                    options={"verify_exp": True, "verify_aud": True, "verify_iss": True},
-                )
-                return payload  # Valid — return claims
-            except _jwt.ExpiredSignatureError:
-                return None   # Expired — reject immediately (no key rotation fallback)
-            except _jwt.InvalidAudienceError:
-                return None   # Wrong audience — reject immediately
-            except _jwt.InvalidIssuerError:
-                return None   # Wrong issuer — reject immediately
-            except _jwt.InvalidSignatureError as e:
-                last_err = e
-                continue      # Try next key (key rotation)
-            except _jwt.DecodeError as e:
-                last_err = e
-                continue
-
-        # No key validated the signature
-        return None
-
-    except Exception:
-        return None  # Fail closed on any unexpected error
-
-def require_cf_auth(cf_access_jwt_assertion: Optional[str] = Header(None)):
-    """FastAPI dependency — validates CF Access JWT when CF Access is configured."""
-    claims = validate_cf_jwt(cf_access_jwt_assertion)
-    if claims is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Authorization required. Please authenticate via Cloudflare Access.",
-            headers={"WWW-Authenticate": 'Bearer realm="CF Access"'},
-        )
-    return claims
-
 from fastapi.middleware.cors import CORSMiddleware
 from canonical_snapshot import default_snapshot
 from control_plane import (
@@ -128,6 +24,14 @@ from control_policy import (
     authorize_control,
 )
 from pydantic import BaseModel, ConfigDict, Field
+from production_config import (
+    CORS_HEADERS,
+    CORS_METHODS,
+    RuntimePaths,
+    cors_origins,
+    validate_production_configuration,
+)
+from readiness import readiness_status
 from supabase_auth import SupabaseAuthError, bearer_token, configured_auth, validate_user_jwt
 
 HOME        = Path.home()
@@ -140,6 +44,12 @@ KEYWORD_RESEARCH_PROFILE = HOME / ".hermes" / "profiles" / KEYWORD_RESEARCH_AGEN
 KEYWORD_RESEARCH_WORKSPACE = SGC_WS / "scottish-stained-glass" / "classes" / "keyword-research"
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_PUBLISHABLE_KEY = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
+RUNTIME_PATHS = RuntimePaths(
+    kanban_db=KANBAN_DB,
+    profile_dir=KEYWORD_RESEARCH_PROFILE,
+    workspace_dir=KEYWORD_RESEARCH_WORKSPACE,
+    hermes_root=HERMES_ROOT,
+)
 
 SGC_PROFILES = {
     "sgc-director","ssg-brand-lead","ssg-church-restoration","ssg-classes",
@@ -244,23 +154,34 @@ STATUS_MAP = {
 
 app = FastAPI(title="SGC HQ API", version="2.1.0", docs_url="/api/docs")
 app.add_middleware(CORSMiddleware,
-    allow_origins=[
-        # Local dev (all active dev ports)
-        "http://localhost:5173", "http://127.0.0.1:5173",
-        "http://localhost:5174", "http://127.0.0.1:5174",
-        "http://localhost:5180", "http://127.0.0.1:5180",
-        "http://localhost:5181", "http://127.0.0.1:5181",
-        # Production deployments (narrowly scoped — no wildcard)
-        "https://sgc-ai-hq.higgsfield.app",
-        "https://sgc-hq.higgsfield.app",
-        # Vercel deployments — canonical HQ frontend (Phase G.3)
-        "https://frontend-peach-five-tpiazl0bjs.vercel.app",
-        "https://frontend-h1l6c4fa9-scottish-group-companies.vercel.app",
-    ],
-    allow_methods=["GET", "POST"],
-    allow_headers=["*"],
+    allow_origins=list(cors_origins()),
+    allow_methods=list(CORS_METHODS),
+    allow_headers=list(CORS_HEADERS),
     allow_credentials=False,
 )
+
+
+@app.on_event("startup")
+def validate_startup_configuration():
+    validate_production_configuration(RUNTIME_PATHS)
+
+
+@app.get("/api/health/live")
+def control_backend_liveness():
+    return {"status": "alive"}
+
+
+@app.get("/api/health/ready")
+def control_backend_readiness(response: Response):
+    ready, checks = readiness_status(
+        RUNTIME_PATHS,
+        supabase_url=SUPABASE_URL,
+        supabase_publishable_key=SUPABASE_PUBLISHABLE_KEY,
+        authorized_subjects=os.environ.get(AUTHORIZED_SUBJECTS_ENV, ""),
+    )
+    if not ready:
+        response.status_code = 503
+    return {"status": "ready" if ready else "unavailable", "checks": checks}
 
 # Local-only auth: a fixed token loaded from the process environment or
 # ~/.hermes/.env (HQ_LOCAL_TOKEN=...). Environment injection supports ephemeral
