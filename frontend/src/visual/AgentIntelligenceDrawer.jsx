@@ -3,11 +3,7 @@
  * Opens when an operator or workflow stage is selected.
  * Reads real data from the backend snapshot. All actions wait for confirmation.
  */
-import { useState } from 'react';
-
 const API = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
-// TOKEN intentionally omitted — write endpoints disabled in Phase G read-only slice.
-// Actions requiring auth must go through a server-side proxy (Phase G.2+).
 
 function Row({ label, value, mono }) {
   if (!value && value !== 0) return null;
@@ -39,17 +35,8 @@ function ActionBtn({ label, onClick, variant='default' }) {
 }
 
 export default function AgentIntelligenceDrawer({ target, onClose, onAssignTask }) {
-  const [actionMsg, setActionMsg] = useState(null);
-  const [busy, setBusy] = useState(false);
-
   if (!target) return null;
   const isWorker = !!target.role_type; // pipeline worker vs primary agent
-
-  async function callAction(url, method='POST') {
-    // Write actions disabled in Phase G read-only slice.
-    // Requires server-side proxy with auth (Phase G.2+).
-    setActionMsg('⊡ Write actions not available in read-only mode');
-  }
 
   const statusColor = {
     working:'#3b82f6', waiting_approval:'#f59e0b', idle:'#475569',
@@ -74,7 +61,7 @@ export default function AgentIntelligenceDrawer({ target, onClose, onAssignTask 
         </div>
         <div style={{ flex:1, minWidth:0 }}>
           <div style={{ fontSize:14, fontWeight:700, color:'#f1f5f9', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
-            {target.display_name || target.display_name}
+            {target.display_name}
           </div>
           <div style={{ fontSize:10, color:'#334155', fontFamily:'monospace', marginTop:2 }}>{target.id || target.profile_id}</div>
           <div style={{ marginTop:5, display:'inline-flex', alignItems:'center', gap:5, fontSize:10, fontWeight:700, letterSpacing:'.05em',
@@ -121,12 +108,6 @@ export default function AgentIntelligenceDrawer({ target, onClose, onAssignTask 
           </div>
         )}
 
-        {actionMsg && (
-          <div style={{ background:'#0a1628', border:'1px solid #1e3a5f', borderRadius:8, padding:'8px 12px', marginBottom:14, fontSize:11,
-                        color: actionMsg.startsWith('✓') ? '#86efac' : '#fca5a5' }}>
-            {actionMsg}
-          </div>
-        )}
       </div>
 
       {/* Actions */}
@@ -135,11 +116,6 @@ export default function AgentIntelligenceDrawer({ target, onClose, onAssignTask 
         {target.current_workflow_id && (
           <ActionBtn label="Open Workflow" onClick={() => window.open(`${API}/api/ssg-blog-pipeline/workflows/${target.current_workflow_id}`,'_blank')} />
         )}
-        {target.stage === 'Ready for manual publish' && (
-          <ActionBtn label="Mark Published" variant="success"
-            onClick={() => callAction(`${API}/api/ssg-blog-pipeline/workflows/${target.current_workflow_id}/mark-published`)} />
-        )}
-        {busy && <span style={{ fontSize:11, color:'#475569', alignSelf:'center' }}>…</span>}
       </div>
     </div>
   );

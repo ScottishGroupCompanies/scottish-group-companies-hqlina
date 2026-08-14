@@ -76,11 +76,13 @@ test('frontend control source contains no local token or privileged Supabase key
 test('legacy browser control and command queue are absent from the active runtime', async () => {
   const sources = await Promise.all([
     '../shell/ModernHQ.jsx', '../components/AgentInspector.jsx', '../lib/api.js',
+    '../visual/AgentIntelligenceDrawer.jsx',
   ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
   const source = sources.join('\n');
   for (const forbidden of [
     'AgentControlView', 'agent-control', 'HQ_COMMAND_TOKEN', '/api/admin/commands',
     'performAgentAction', 'createTask(', '/agents/{profile_id}/{action}',
+    '/approve', '/reject', '/mark-published', 'Mark Published',
   ]) assert.equal(source.includes(forbidden), false, `${forbidden} remains active`);
 
   await assert.rejects(readFile(new URL('../views/AgentControlView.jsx', import.meta.url), 'utf8'));

@@ -64,6 +64,10 @@ class ControlPlaneTests(unittest.TestCase):
         self.assertIn(("/api/control/keyword-research", "POST"), write_routes)
         self.assertNotIn(("/api/tasks", "POST"), write_routes)
         self.assertNotIn(("/api/agents/{profile_id}/{action}", "POST"), write_routes)
+        self.assertNotIn(("/api/ssg-blog-pipeline/workflows/{workflow_id}/approve", "POST"), write_routes)
+        self.assertNotIn(("/api/ssg-blog-pipeline/workflows/{workflow_id}/reject", "POST"), write_routes)
+        self.assertNotIn(("/api/ssg-blog-pipeline/workflows/{workflow_id}/mark-published", "POST"), write_routes)
+        self.assertEqual(write_routes, {("/api/control/keyword-research", "POST")})
 
     def test_idempotency_key_is_required_and_constrained(self):
         self.assert_rejected(key="short", code="invalid_idempotency_key")

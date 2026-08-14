@@ -3196,110 +3196,6 @@ def get_ssg_blog_pipeline_workflow(workflow_id: str):
     return state
 
 
-@app.post("/api/ssg-blog-pipeline/workflows/{workflow_id}/approve")
-def approve_ssg_blog_workflow(workflow_id: str, authorization: Optional[str] = Header(None)):
-    """Approve a workflow — advances it from 'Waiting for approval' to 'Approved'."""
-    token = os.environ.get("HQ_LOCAL_TOKEN", "")
-    if authorization != f"Bearer {token}":
-        raise HTTPException(status_code=403, detail="Unauthorized")
-    wf_dir = SSG_BLOG_WORKFLOWS / workflow_id
-    state_file = wf_dir / "workflow-state.json"
-    if not state_file.exists():
-        raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
-    try:
-        state = json.loads(state_file.read_text())
-        if state.get("current_stage") != "Waiting for approval":
-            raise HTTPException(status_code=400, detail=f"Workflow is in stage '{state.get('current_stage')}', not 'Waiting for approval'")
-        state["current_stage"] = "Approved"
-        state["approval_status"] = "APPROVED"
-        state["schedule"]["approved_at"] = datetime.now(timezone.utc).isoformat()
-        state["updated_at"] = datetime.now(timezone.utc).isoformat()
-        state["stages_completed"].append({
-            "stage": "Approved",
-            "completed_at": state["updated_at"],
-            "agent": "human (HQ approval)",
-        })
-        state_file.write_text(json.dumps(state, indent=2))
-        return {"status": "approved", "workflow_id": workflow_id, "next_stage": "Ready to publish"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/api/ssg-blog-pipeline/workflows/{workflow_id}/reject")
-def reject_ssg_blog_workflow(workflow_id: str, authorization: Optional[str] = Header(None)):
-    """Reject a workflow with feedback — returns it to the previous agent."""
-    token = os.environ.get("HQ_LOCAL_TOKEN", "")
-    if authorization != f"Bearer {token}":
-        raise HTTPException(status_code=403, detail="Unauthorized")
-    wf_dir = SSG_BLOG_WORKFLOWS / workflow_id
-    state_file = wf_dir / "workflow-state.json"
-    if not state_file.exists():
-        raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
-    try:
-        state = json.loads(state_file.read_text())
-        state["current_stage"] = "Failed"
-        state["approval_status"] = "REJECTED"
-        state["updated_at"] = datetime.now(timezone.utc).isoformat()
-        state_file.write_text(json.dumps(state, indent=2))
-        return {"status": "rejected", "workflow_id": workflow_id}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/api/ssg-blog-pipeline/workflows/{workflow_id}/mark-published")
-def mark_ssg_blog_workflow_published(workflow_id: str, authorization: Optional[str] = Header(None)):
-    """Mark a workflow as manually published after Lovable deploy is confirmed.
-    Requires: live_url in request body (or query param).
-    Sets stage → Published, records publication timestamp and live URL.
-    """
-    token = os.environ.get("HQ_LOCAL_TOKEN", "")
-    if authorization != f"Bearer {token}":
-        raise HTTPException(status_code=403, detail="Unauthorized")
-    wf_dir = SSG_BLOG_WORKFLOWS / workflow_id
-    state_file = wf_dir / "workflow-state.json"
-    if not state_file.exists():
-        raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
-    try:
-        state = json.loads(state_file.read_text())
-        now = datetime.now(timezone.utc).isoformat()
-        state["current_stage"] = "Published"
-        state["schedule"]["published_at"] = now
-        state["updated_at"] = now
-        state["stages_completed"].append({
-            "stage": "Published",
-            "completed_at": now,
-            "agent": "human (manual Lovable publish confirmed)"
-        })
-        state_file.write_text(json.dumps(state, indent=2))
-
-        # Update pipeline-config consecutive_successes counter
-        cfg_file = SSG_BLOG_DIR / "pipeline-config.json"
-        if cfg_file.exists():
-            try:
-                cfg = json.loads(cfg_file.read_text())
-                cfg["consecutive_successes"] = cfg.get("consecutive_successes", 0) + 1
-                cfg["updated_at"] = now
-                cfg_file.write_text(json.dumps(cfg, indent=2))
-            except Exception:
-                pass  # non-fatal
-
-        return {
-            "status": "published",
-            "workflow_id": workflow_id,
-            "published_at": now,
-            "consecutive_successes": json.loads(cfg_file.read_text()).get("consecutive_successes", 1) if cfg_file.exists() else 1,
-            "auto_publish_eligible_after": 5,
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
 @app.get("/api/ssg-blog-pipeline/ready-for-publish")
 def get_ssg_blog_ready_for_publish():
     """Return the publication package for the current workflow if it is Ready for manual publish.
@@ -3357,8 +3253,7 @@ def get_ssg_blog_ready_for_publish():
             "2. Lovable will show the new commits from the external push\n"
             "3. Click Publish / Deploy to production\n"
             "4. Wait 1–3 minutes for the Cloudflare Workers build to complete\n"
-            "5. Verify: https://classes.scottishstainedglass.com/blog/" + state.get('article_id', '') + "\n"
-            "6. Call POST /api/ssg-blog-pipeline/workflows/" + wf_id + "/mark-published to record completion"
+            "5. Verify: https://classes.scottishstainedglass.com/blog/" + state.get('article_id', '')
         ),
         "actions": [
             "Open Draft",
@@ -3367,7 +3262,6 @@ def get_ssg_blog_ready_for_publish():
             "View SEO Report",
             "View Editorial QA",
             "View Full Report",
-            "Mark as Published Manually",
         ],
     }
 
