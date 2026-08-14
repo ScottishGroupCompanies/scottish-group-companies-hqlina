@@ -1,6 +1,4 @@
 import { useState, useEffect } from 'react';
-import ConnectionStatus from '../components/ConnectionStatus.jsx';
-import { CONTENT_TEAM_DEFS, teamForAgentId } from '../lib/operations.js';
 
 // Presentation Safe Mode — only these routes are shown in navigation.
 // Hidden legacy routes remain in the codebase but are omitted from the sidebar and are
@@ -9,142 +7,44 @@ import { CONTENT_TEAM_DEFS, teamForAgentId } from '../lib/operations.js';
 export const PRESENTATION_MODE = true;
 
 const ALL_SECTIONS = [
-  { id: 'overview',         label: 'Overview',          icon: '◉' },
-  { id: 'companies',        label: 'Companies',         icon: '▦' },
-  { id: 'teams',            label: 'Teams',             icon: '✦' },
-  { id: 'agents',           label: 'Agents',            icon: '◇' },
-  { id: 'automations',      label: 'Automations',       icon: '⌚' },
-  { id: 'content-pipeline', label: 'Content Pipeline',  icon: '↗' },
-  { id: 'approvals',        label: 'Approvals',         icon: '?' },
-  { id: 'models',           label: 'Models & Usage',    icon: '⌬' },
-  { id: 'activity',         label: 'Activity',          icon: '⌁' },
+  { id: 'command-center',   label: 'Command Center', group: 'Command' },
+  { id: 'agent-world',      label: 'Agent World', group: 'Command' },
+  { id: 'agents',           label: 'Agents', group: 'Command' },
+  { id: 'tasks',            label: 'Tasks', group: 'Command' },
+  { id: 'approvals',        label: 'Approvals', group: 'Command' },
+  { id: 'automations',      label: 'Automations', group: 'Operations' },
+  { id: 'content-pipeline', label: 'Content', group: 'Operations' },
+  { id: 'companies',        label: 'Companies', group: 'Operations' },
+  { id: 'teams',            label: 'Teams', group: 'Operations' },
+  { id: 'models',           label: 'Costs & Models', group: 'Intelligence' },
+  { id: 'activity',         label: 'Activity', group: 'Intelligence' },
 ];
 
-const PRESENTATION_SECTION_IDS = ['overview', 'companies', 'teams', 'agents', 'automations', 'content-pipeline', 'approvals', 'models', 'activity'];
+const PRESENTATION_SECTION_IDS = ['command-center', 'agent-world', 'overview', 'companies', 'teams', 'agents', 'tasks', 'automations', 'content-pipeline', 'approvals', 'models', 'activity'];
 
 const SECTIONS = PRESENTATION_MODE
   ? ALL_SECTIONS.filter(s => PRESENTATION_SECTION_IDS.includes(s.id))
   : ALL_SECTIONS;
 
-// Phase H: single canonical AI Headquarters entry
-const AI_HQ = { id: 'ai-headquarters', label: 'AI Headquarters', icon: '🏢' };
-
-export default function Sidebar({ active, onNavigate, approvalCount, agents = [] }) {
-  const teams = CONTENT_TEAM_DEFS.map(team => ({ ...team, count: agents.filter(agent => teamForAgentId(agent) === team.id).length }));
-  const [teamsOpen, setTeamsOpen] = useState(true);
-  const isTeamActive = active === 'teams' || teams.some(t => t.id === active);
+export default function Sidebar({ active, onNavigate, approvalCount }) {
+  const groups = ['Command', 'Operations', 'Intelligence'];
 
   return (
-    <nav className="app-sidebar" style={{
-      background: 'var(--bg-elevated)',
-      borderRight: '1px solid var(--border)',
-      padding: 'var(--sp-4) var(--sp-2)',
-    }}>
-      <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {SECTIONS.map(s => {
-          const isActive = s.id === active;
-          const badge = s.id === 'approvals' && approvalCount > 0 ? approvalCount : null;
-          return (
-            <li key={s.id}>
-              <button
-                type="button"
-                onClick={() => onNavigate(s.id)}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 10,
-                  width: '100%', padding: '8px 12px',
-                  fontSize: 'var(--fs-sm)', fontWeight: isActive ? 600 : 500,
-                  color: isActive ? 'var(--accent)' : 'var(--text)',
-                  background: isActive ? 'var(--accent-soft)' : 'transparent',
-                  border: 'none', borderRadius: 'var(--radius-sm)', textAlign: 'left',
-                }}
-                onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--bg-hover)'; }}
-                onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
-              >
-                <span aria-hidden style={{ width: 18, textAlign: 'center', color: isActive ? 'var(--accent)' : 'var(--text-muted)' }}>
-                  {s.icon}
-                </span>
-                <span style={{ flex: 1 }}>{s.label}</span>
-                {badge && (
-                  <span style={{ background: 'var(--danger)', color: '#fff', fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 999 }}>
-                    {badge}
-                  </span>
-                )}
-              </button>
-            </li>
-          );
-        })}
-
-        {/* ── Specialized Teams group ─────────────────────────────── */}
-        {teams.length > 0 && (
-        <li style={{ marginTop: 8 }}>
-          <div style={{ height: 1, background: 'var(--border)', margin: '4px 8px 6px', opacity: .45 }} />
-          <button
-            type="button"
-            onClick={() => setTeamsOpen(o => !o)}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 8,
-              width: '100%', padding: '6px 12px',
-              fontSize: 10, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase',
-              color: isTeamActive ? '#7c3aed' : 'var(--text-muted)',
-              background: 'transparent', border: 'none', cursor: 'pointer', borderRadius: 'var(--radius-sm)',
-            }}
-          >
-            <span style={{ flex: 1 }}>Specialized Teams</span>
-            <span style={{ fontSize: 9, opacity: .6 }}>{teamsOpen ? '▾' : '▸'}</span>
-          </button>
-
-          {teamsOpen && (
-            <ul style={{ listStyle: 'none', margin: 0, padding: '2px 0 0 8px', display: 'flex', flexDirection: 'column', gap: 1 }}>
-              {teams.map(t => {
-                const isActive = active === t.id || active === 'teams';
-                return (
-                  <li key={t.id}>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate(t.route || 'teams')}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 8,
-                        width: '100%', padding: '7px 10px',
-                        fontSize: 'var(--fs-sm)', fontWeight: isActive ? 600 : 500,
-                        color: isActive ? '#7c3aed' : 'var(--text)',
-                        background: isActive ? '#f5f3ff' : 'transparent',
-                        border: 'none', borderRadius: 'var(--radius-sm)', textAlign: 'left',
-                      }}
-                      onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--bg-hover)'; }}
-                      onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
-                    >
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.color || '#b48c28', flexShrink: 0 }} />
-                      <span style={{ flex: 1 }}>{t.name}</span>
-                      <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{t.count} agents</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </li>
-        )}
-      </ul>
-
-      {/* Phase H: single canonical AI Headquarters entry */}
-      <div style={{ marginTop: 'auto', padding: '8px 8px 4px', borderTop: '1px solid #1e3a5f' }}>
-        <button
-          type="button"
-          onClick={() => onNavigate(AI_HQ.id)}
-          style={{
-            display: 'flex', alignItems: 'center', gap: 8,
-            width: '100%', padding: '9px 12px',
-            fontSize: 'var(--fs-sm)', fontWeight: active === AI_HQ.id ? 700 : 600,
-            color: active === AI_HQ.id ? '#86efac' : '#10b981',
-            background: active === AI_HQ.id ? '#064e3b' : 'transparent',
-            border: '1px solid #064e3b', borderRadius: 'var(--radius-sm)', cursor: 'pointer',
-            letterSpacing: '.04em',
-          }}
-        >
-          <span style={{ fontSize: 14 }}>{AI_HQ.icon}</span>
-          <span style={{ flex: 1 }}>{AI_HQ.label}</span>
-        </button>
+    <nav className="app-sidebar" aria-label="Primary navigation">
+      <div className="sidebar-brand"><span className="sidebar-mark">SG</span><span>Scottish Group<small>Headquarters</small></span></div>
+      <div className="sidebar-nav">
+        {groups.map(group => <div className={`sidebar-group sidebar-group--${group.toLowerCase()}`} key={group}>
+          <div className="sidebar-group-label">{group}</div>
+          <ul>
+            {SECTIONS.filter(section => section.group === group).map(section => {
+              const isActive = section.id === active;
+              const badge = section.id === 'approvals' && approvalCount > 0 ? approvalCount : null;
+              return <li key={section.id}><button type="button" className={isActive ? 'is-active' : ''} onClick={() => onNavigate(section.id)} aria-current={isActive ? 'page' : undefined}><span>{section.label}</span>{badge && <span className="sidebar-badge">{badge}</span>}</button></li>;
+            })}
+          </ul>
+        </div>)}
       </div>
+      <div className="sidebar-foot">Agent Operations OS</div>
     </nav>
   );
 }
@@ -167,40 +67,16 @@ export function Clock() {
   );
 }
 
-export function Topbar({ apiOnline, dbAvailable, lastPoll, freshnessStatus, snapshotGeneratedAt, operationalStatus, onRefresh, commandBar }) {
+export function Topbar({ apiOnline, dbAvailable, lastPoll, freshnessStatus, snapshotGeneratedAt, operationalStatus, onRefresh, commandBar, onSignOut }) {
+  const rawStatus = String(operationalStatus?.label || freshnessStatus || 'OFFLINE');
+  const displayStatus = rawStatus === 'UNAVAILABLE' ? 'OFFLINE' : rawStatus;
+  const status = displayStatus.toLowerCase();
   return (
-    <header className="app-topbar" style={{
-      display: 'flex', alignItems: 'center', gap: 16,
-      padding: '0 var(--sp-5)',
-      background: 'var(--bg-elevated)',
-      borderBottom: '1px solid var(--border)',
-      height: 'var(--topbar-h)',
-      boxShadow: '0 1px 0 rgba(15,23,42,.02)',
-    }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <div style={{
-          width: 30, height: 30, borderRadius: 8,
-          background: 'linear-gradient(135deg, #2E6B30 0%, #B8824A 100%)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          color: '#fff', fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15,
-          boxShadow: '0 1px 3px rgba(15,23,42,.15)',
-        }}>S</div>
-        <div>
-          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: 'var(--fs-md)', lineHeight: 1.1 }}>
-            Scottish Group · HQ
-          </div>
-          <div style={{ fontSize: 9, color: 'var(--text-muted)', letterSpacing: '.08em', textTransform: 'uppercase' }}>
-            Agent Operations Center
-          </div>
-        </div>
-      </div>
+    <header className="app-topbar">
       {commandBar}
-      <div title={operationalStatus?.reason || 'Operational status'} style={{ display:'inline-flex', alignItems:'center', gap:7, padding:'6px 10px', border:'1px solid var(--border)', borderRadius:999, fontSize:10, fontWeight:800, color: operationalStatus?.label === 'LIVE' ? '#15803d' : operationalStatus?.label === 'PARTIAL' ? '#a16207' : operationalStatus?.label === 'STALE' ? '#b45309' : '#b91c1c', background: operationalStatus?.label === 'LIVE' ? '#f0fdf4' : operationalStatus?.label === 'PARTIAL' ? '#fffbeb' : '#fef2f2' }}><span style={{ width:7, height:7, borderRadius:'50%', background:'currentColor' }} />{operationalStatus?.label || freshnessStatus || 'UNAVAILABLE'}{operationalStatus?.label !== 'LIVE' && operationalStatus?.reason && <span style={{ fontWeight:500, maxWidth:180, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>· {operationalStatus.reason}</span>}</div>
-      <button type="button" onClick={onRefresh} title="Refresh now"
-        style={{ width: 32, height: 32, padding: 0, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        ↻
-      </button>
-      <Clock />
+      <div className={`topbar-status topbar-status--${status}`} title={operationalStatus?.reason || 'Operational status'}><i />{displayStatus}</div>
+      <button className="topbar-refresh" type="button" onClick={onRefresh} title="Refresh operational data" aria-label="Refresh operational data">Refresh</button>
+      <button className="topbar-signout" type="button" onClick={onSignOut}>Sign out</button>
     </header>
   );
 }
@@ -235,14 +111,14 @@ export function CommandBar({ agents, tasks, companies, onJump }) {
   }
 
   return (
-    <div style={{ position: 'relative', flex: 1, maxWidth: 480 }}>
+    <div className="command-trigger">
       <input
         type="search"
         value={q}
         onChange={e => { setQ(e.target.value); setOpen(true); setActive(0); }}
         onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
-        placeholder="Assign a task, search an agent, open a report…"
+        placeholder="Search or run a command"
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(results.length - 1, a + 1)); }
           if (e.key === 'ArrowUp')   { e.preventDefault(); setActive(a => Math.max(0, a - 1)); }
@@ -255,18 +131,10 @@ export function CommandBar({ agents, tasks, companies, onJump }) {
           }
           if (e.key === 'Escape') { setQ(''); setOpen(false); }
         }}
-        style={{ width: '100%', padding: '8px 12px', borderRadius: 8 }}
+        aria-label="Search or run a command"
       />
       {open && q && results.length > 0 && (
-        <div style={{
-          position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 4,
-          background: 'var(--bg-elevated)',
-          border: '1px solid var(--border)',
-          borderRadius: 'var(--radius)',
-          boxShadow: 'var(--shadow-lg)',
-          zIndex: 30,
-          overflow: 'hidden',
-        }}>
+        <div className="command-results">
           {results.map((r, i) => (
             <button
               key={`${r.kind}-${r.id}-${i}`}

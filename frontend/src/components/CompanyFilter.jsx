@@ -1,19 +1,29 @@
 const COMPANIES = [
   { value: null, label: 'All companies' },
-  { value: 'Scottish Group Companies', label: 'Scottish Group Companies' },
   { value: 'Scottish Stained Glass', label: 'Scottish Stained Glass' },
-  { value: 'Church Restoration', label: 'Church Restoration' },
-  { value: 'SSG Classes', label: 'Stained Glass Classes' },
   { value: 'Scottish Window Tinting', label: 'Scottish Window Tinting' },
   { value: 'Scottish Home Improvements', label: 'Scottish Home Improvements' },
-  { value: 'Picture Framing Workshop', label: 'Picture Framing Workshop' },
-  { value: 'Shared', label: 'Shared Operations' },
 ];
+
+const LEGACY_FILTER_MAP = {
+  'SSG Classes': 'Scottish Stained Glass',
+  'Stained Glass Classes': 'Scottish Stained Glass',
+  'Church Restoration': 'Scottish Stained Glass',
+};
+
+const COMPANY_ALIASES = {
+  'Scottish Stained Glass': ['scottish stained glass', 'ssg classes', 'stained glass classes', 'church restoration'],
+  'Scottish Window Tinting': ['scottish window tinting', 'window tint', 'window film'],
+  'Scottish Home Improvements': ['scottish home improvements', 'home improvements'],
+};
 
 const KEY = 'sgc-hq-company-filter';
 
 export function loadCompanyFilter() {
-  try { return localStorage.getItem(KEY) || null; }
+  try {
+    const stored = localStorage.getItem(KEY) || null;
+    return LEGACY_FILTER_MAP[stored] || (COMPANIES.some(company => company.value === stored) ? stored : null);
+  }
   catch { return null; }
 }
 
@@ -42,8 +52,7 @@ export default function CompanyFilter({ value, onChange, compact = false }) {
 
 export function matchesCompany(agent, filterValue) {
   if (!filterValue) return true;
-  const brand = (agent.brand || '').toLowerCase();
-  const division = (agent.division || '').toLowerCase();
-  const f = filterValue.toLowerCase();
-  return brand.includes(f) || division.includes(f);
+  const identity = `${agent.brand || ''} ${agent.division || ''} ${agent.company || ''} ${agent.display_name || ''} ${agent.profile_id || ''}`.toLowerCase();
+  const aliases = COMPANY_ALIASES[filterValue] || [filterValue.toLowerCase()];
+  return aliases.some(alias => identity.includes(alias));
 }

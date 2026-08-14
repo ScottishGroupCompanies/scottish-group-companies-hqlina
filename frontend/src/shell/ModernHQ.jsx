@@ -23,30 +23,35 @@ import SSGPipelineTeamView from '../views/SSGPipelineTeamView.jsx';
 import PFWTeamView from '../views/PFWTeamView.jsx';
 import AgentControlView from '../views/AgentControlView.jsx';
 import CommandCenterView from '../views/CommandCenterView.jsx';
+import AgentWorldView from '../views/AgentWorldView.jsx';
+import { useOperations } from '../app/OperationsProvider.js';
 import { CompaniesView, TeamsView, ContentPipelineView } from '../views/OperationsViews.jsx';
 import { operationalStatus, agentUsageSummary } from '../lib/operations.js';
 import { lazy, Suspense } from 'react';
+import { useAuth } from '../auth/AuthProvider.jsx';
 // Phase H: single canonical AI Headquarters
 const AIHeadquarters = lazy(() => import('../hq/AIHeadquarters.jsx'));
 
 // Presentation Safe Mode — routes reachable from navigation. Any other
 // section value (a hidden route opened directly, or an invalid one) is
 // redirected to 'overview' so the app never shows a blank page or crash.
-const PRESENTATION_ROUTES = ['overview', 'companies', 'teams', 'agents', 'automations', 'content-pipeline', 'approvals', 'models', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters', 'agent-control'];
+const PRESENTATION_ROUTES = ['command-center', 'agent-world', 'overview', 'companies', 'teams', 'agents', 'tasks', 'automations', 'content-pipeline', 'approvals', 'models', 'activity', 'ssg-pipeline', 'pfw-pipeline', 'ai-headquarters', 'agent-control'];
 function safeSection(s) {
   return PRESENTATION_ROUTES.includes(s) ? s : 'overview';
 }
 
 export default function ModernHQ() {
-  const data = useHQData();
+  const [section, setSectionRaw] = useState('command-center');
+  const setSection = (s) => setSectionRaw(safeSection(typeof s === 'function' ? s(section) : s));
+  const canonicalOperations = useOperations();
+  const auth = useAuth();
+  const data = useHQData({ enabled: section !== 'agent-world' });
   const {
     agents, tasks, activity, approvals, metrics, automation,
-    companies, aiTasks, cronHealth, outputs, usage, usageLedger, tasksByDay, dbAvailable, apiOnline,
+    companies, aiTasks, outputs, usage, usageLedger, tasksByDay, dbAvailable, apiOnline,
     lastPoll, refresh, summary, freshnessStatus, snapshotGeneratedAt,
   } = data;
 
-  const [section, setSectionRaw] = useState('overview');
-  const setSection = (s) => setSectionRaw(safeSection(typeof s === 'function' ? s(section) : s));
   const [companyFilter, setCompanyFilter] = useState(() => loadCompanyFilter());
   const [defaultView, setDefaultView] = useState(loadDefaultView());
   const [selectedAgent, setSelectedAgent] = useState(null);
@@ -59,6 +64,11 @@ export default function ModernHQ() {
 
   const approvalCount = (approvals?.approvals || approvals || []).length;
   const operational = operationalStatus(agents, automation?.all_crons || automation?.automations || [], freshnessStatus);
+  const canonicalOperational = section === 'agent-world' ? {
+    label: canonicalOperations.model.meta.mode.toUpperCase(),
+    reason: `Canonical Agent World source: ${canonicalOperations.model.meta.freshnessStatus}`,
+  } : operational;
+  const canonicalSections = new Set(['command-center', 'agents', 'tasks', 'teams', 'automations', 'models']);
 
   /* Map command-bar jumps to section + selection */
   function handleJump(kind, id) {
@@ -71,6 +81,17 @@ export default function ModernHQ() {
       setCompanyFilter(id);
       saveCompanyFilter(id);
     }
+  }
+
+  // Temporary compatibility bridge: the legacy inspector still expects the
+  // old agent field names. Remove when Agents/Inspector migrate to the model.
+  function selectCanonicalAgent(agent) {
+    setSelectedAgent({
+      ...agent,
+      profile_id: agent.id,
+      display_name: agent.displayName,
+      current_status: String(agent.status || 'unknown').toUpperCase(),
+    });
   }
 
   /* Detail data for the inspector */
@@ -88,8 +109,8 @@ export default function ModernHQ() {
         lastPoll={lastPoll}
         freshnessStatus={freshnessStatus}
         snapshotGeneratedAt={snapshotGeneratedAt}
-        operationalStatus={operational}
-        onRefresh={refresh}
+        operationalStatus={canonicalOperational}
+        onRefresh={section === 'agent-world' ? canonicalOperations.refresh : refresh}
         commandBar={
           <CommandBar
             agents={agents}
@@ -98,6 +119,7 @@ export default function ModernHQ() {
             onJump={handleJump}
           />
         }
+        onSignOut={auth.signOut}
       />
 
       <Sidebar
@@ -108,8 +130,8 @@ export default function ModernHQ() {
       />
 
       <main className="app-content">
-        {/* Sub-toolbar with company filter (persists across navigation) */}
-        <div style={{
+        {/* Legacy page toolbar; Command Center owns one canonical company scope. */}
+        {!['command-center', 'agent-world'].includes(section) && <div style={{
           display: 'flex', alignItems: 'center', gap: 12,
           padding: '12px 20px',
           borderBottom: '1px solid var(--border)',
@@ -121,32 +143,19 @@ export default function ModernHQ() {
             compact
           />
           <div style={{ flex: 1 }} />
-          <button type="button" onClick={refresh} style={{ fontSize: 'var(--fs-xs)' }}>
+          <button type="button" onClick={canonicalSections.has(section) ? canonicalOperations.refresh : refresh} style={{ fontSize: 'var(--fs-xs)' }}>
             ↻ Refresh
           </button>
-        </div>
+        </div>}
 
-        <div style={{ padding: 20 }}>
+        <div className={['command-center', 'agent-world'].includes(section) ? 'app-view app-view--command' : 'app-view'}>
           {section === 'command-center' && (
             <CommandCenterView
-              agents={agents}
-              tasks={tasks}
-              activity={activity}
-              approvals={approvals}
-              automation={automation}
-              companies={companies}
-              usage={usage}
-              cronHealth={cronHealth}
-              outputs={outputs}
-              tasksByDay={tasksByDay}
-              apiOnline={apiOnline}
-              dbAvailable={dbAvailable}
-              lastPoll={lastPoll}
               onNavigate={setSection}
-              onSelectAgent={setSelectedAgent}
-              refresh={refresh}
+              onSelectAgent={selectCanonicalAgent}
             />
           )}
+          {section === 'agent-world' && <AgentWorldView onNavigate={setSection} />}
           {section === 'overview' && (
             <OverviewView
               agents={filteredAgents}
@@ -166,24 +175,13 @@ export default function ModernHQ() {
             />
           )}
           {section === 'companies' && <CompaniesView agents={agents} automations={automation?.all_crons || automation?.automations || []} activity={activity} />}
-          {section === 'teams' && <TeamsView agents={agents} automations={automation?.all_crons || automation?.automations || []} runtimeTeams={automation?.teams || []} />}
+          {section === 'teams' && <TeamsView />}
           {section === 'content-pipeline' && <ContentPipelineView automations={automation?.all_crons || automation?.automations || []} outputs={outputs} approvals={approvals?.approvals || []} />}
           {section === 'agents' && (
-            <AgentsView
-              agents={filteredAgents}
-              usageLedger={usageLedger}
-              onSelect={setSelectedAgent}
-              companyFilter={companyFilter}
-              onNavigate={setSection}
-            />
+            <AgentsView onSelect={selectCanonicalAgent} companyFilter={companyFilter} />
           )}
           {section === 'tasks' && (
-            <TasksView
-              tasks={tasks}
-              agents={filteredAgents}
-              companyFilter={companyFilter}
-              onSelect={() => {}}
-            />
+            <TasksView companyFilter={companyFilter} />
           )}
           {section === 'approvals' && (
             <ApprovalsView
@@ -202,7 +200,7 @@ export default function ModernHQ() {
             />
           )}
           {section === 'automations' && (
-            <AutomationsView automation={automation} />
+            <AutomationsView />
           )}
           {section === 'reports' && (
             <ReportsView

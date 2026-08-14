@@ -4,7 +4,6 @@ import AgentAvatar from '../components/AgentAvatar.jsx';
 import ConnectionStatus from '../components/ConnectionStatus.jsx';
 import ActivityEvent from '../components/ActivityEvent.jsx';
 import EmptyState from '../components/EmptyState.jsx';
-import VisualHQ from '../visual/VisualHQ.jsx';
 import RecentDeliverables from '../visual/RecentDeliverables.jsx';
 import TasksByDay from '../visual/TasksByDay.jsx';
 import { relTime, fmtNumber } from '../lib/format.js';
@@ -133,35 +132,6 @@ export default function OverviewView({
         <MetricCard label="Cost today"       value={null} accent="neutral" sub="Provider billing data not connected" />
         <MetricCard label="Cost this month"  value={null} accent="neutral" sub="Provider billing data not connected" />
       </div>
-
-      {/* Featured Visual HQ */}
-      <VisualHQ agents={primaryAgents} companyFilter={companyFilter} onOpenFull={onSelectAgent} />
-
-      {/* AI Headquarters entry card */}
-      <section style={{
-        background:'linear-gradient(135deg,#050b18 0%,#0d1f3c 100%)',
-        border:'1px solid #1e3a5f', borderRadius:16, padding:'20px 24px',
-        display:'flex', justifyContent:'space-between', alignItems:'center', gap:20,
-      }}>
-        <div>
-          <div style={{ fontSize:10, letterSpacing:'.16em', textTransform:'uppercase', color:'#10b981', marginBottom:6 }}>
-            🏢 Scottish Group · Live Operations
-          </div>
-          <div style={{ fontSize:18, fontWeight:700, color:'#e2e8f0', marginBottom:6 }}>
-            AI Headquarters
-          </div>
-          <div style={{ fontSize:13, color:'#475569', maxWidth:480 }}>
-            Live visual operations center for agents, departments, tasks, approvals, and publishing workflows.
-          </div>
-        </div>
-        <button onClick={() => onNavigate?.('ai-headquarters')} style={{
-          background:'#065f46', border:'1px solid #064e3b', borderRadius:10, color:'#86efac',
-          fontSize:13, fontWeight:700, padding:'12px 24px', cursor:'pointer', flexShrink:0,
-          letterSpacing:'.04em',
-        }}>
-          Open AI Headquarters →
-        </button>
-      </section>
 
       {/* Teams Working Now */}
       <TeamsWorkingNow onNavigate={onNavigate} />

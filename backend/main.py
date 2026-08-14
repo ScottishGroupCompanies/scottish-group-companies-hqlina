@@ -1,13 +1,13 @@
 """
-Scottish Group Companies HQ — Read-Only Backend Adapter v2
-Binds exclusively to 127.0.0.1. Never writes to kanban.db.
+Scottish Group Companies HQ — Backend Adapter v2
+Binds exclusively to 127.0.0.1. Writes are limited to authenticated control boundaries.
 """
 import json, os, re, sqlite3, subprocess, time, urllib.request, urllib.error
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI, HTTPException, Header, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Header, Request, Response
 
 # ── CF Access JWT validation (Phase G.4) — full RS256 via PyJWT ──────────────
 # When Cloudflare Access is configured, the backend validates Cf-Access-Jwt-Assertion
@@ -114,12 +114,32 @@ def require_cf_auth(cf_access_jwt_assertion: Optional[str] = Header(None)):
     return claims
 
 from fastapi.middleware.cors import CORSMiddleware
+from canonical_snapshot import default_snapshot
+from control_plane import (
+    AGENT_ID as KEYWORD_RESEARCH_AGENT_ID,
+    ControlPlaneError,
+    KeywordResearchRequest,
+    create_keyword_research_task,
+)
+from control_policy import (
+    AUTHORIZED_SUBJECTS_ENV,
+    KEYWORD_RESEARCH_CAPABILITY,
+    ControlAuthorizationError,
+    authorize_control,
+)
+from pydantic import BaseModel, ConfigDict, Field
+from supabase_auth import SupabaseAuthError, bearer_token, configured_auth, validate_user_jwt
 
 HOME        = Path.home()
 KANBAN_DB   = HOME / ".hermes" / "kanban.db"
 OFFICE_META = HOME / ".hermes" / "sgc-workspace" / "_office" / "office-metadata.json"
 CRON_JOBS   = HOME / ".hermes" / "cron" / "jobs.json"
 SGC_WS      = HOME / ".hermes" / "sgc-workspace"
+HERMES_ROOT = HOME / ".hermes" / "hermes-agent"
+KEYWORD_RESEARCH_PROFILE = HOME / ".hermes" / "profiles" / KEYWORD_RESEARCH_AGENT_ID
+KEYWORD_RESEARCH_WORKSPACE = SGC_WS / "scottish-stained-glass" / "classes" / "keyword-research"
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
+SUPABASE_PUBLISHABLE_KEY = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
 
 SGC_PROFILES = {
     "sgc-director","ssg-brand-lead","ssg-church-restoration","ssg-classes",
@@ -247,9 +267,14 @@ app.add_middleware(CORSMiddleware,
     allow_credentials=False,
 )
 
-# Local-only auth: a fixed token loaded from ~/.hermes/.env (HQ_LOCAL_TOKEN=...).
+# Local-only auth: a fixed token loaded from the process environment or
+# ~/.hermes/.env (HQ_LOCAL_TOKEN=...). Environment injection supports ephemeral
+# local validation without persisting a credential.
 # If unset, write endpoints refuse to run — frontend sees a clean 401/503.
 def _local_token() -> Optional[str]:
+    environment_token = os.environ.get("HQ_LOCAL_TOKEN", "").strip()
+    if environment_token:
+        return environment_token
     p = HOME / ".hermes" / ".env"
     if not p.exists(): return None
     try:
@@ -1641,7 +1666,69 @@ def brain_graph(company: Optional[str] = None):
     return {"nodes": nodes, "edges": edges}
 
 
-# ── Write endpoints (local-only, requires HQ_LOCAL_TOKEN) ─────────────────
+# ── Authenticated and explicitly authorized control endpoint ──────────────
+
+class KeywordResearchAction(BaseModel):
+    """The complete public payload for the single approved Phase 8C.1 action."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    agent_id: str = Field(min_length=1, max_length=64)
+    topic: str = Field(min_length=1, max_length=160)
+    research_context: Optional[str] = Field(default=None, max_length=500)
+
+
+def require_control_auth(
+    authorization: Optional[str] = Header(None),
+    x_local_token: Optional[str] = Header(None),
+):
+    """Require Supabase user auth when configured, otherwise local-only auth."""
+    try:
+        config = configured_auth(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+        if config is not None:
+            return validate_user_jwt(bearer_token(authorization), config)
+        _require_local(x_local_token)
+        return {"mode": "local"}
+    except SupabaseAuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
+
+
+def require_keyword_research_authorization(
+    claims: dict = Depends(require_control_auth),
+):
+    """Authorize the sole declared read-only HQ execution capability."""
+    try:
+        return authorize_control(
+            claims,
+            KEYWORD_RESEARCH_CAPABILITY,
+            authorized_subjects=os.environ.get(AUTHORIZED_SUBJECTS_ENV, ""),
+        )
+    except ControlAuthorizationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
+
+
+@app.post("/api/control/keyword-research")
+def request_keyword_research(
+    payload: KeywordResearchAction,
+    idempotency_key: str = Header(..., alias="Idempotency-Key"),
+    _policy=Depends(require_keyword_research_authorization),
+):
+    """Create one authorized read-only Hermes keyword-research task; never dispatch it."""
+    try:
+        return create_keyword_research_task(
+            KeywordResearchRequest(
+                agent_id=payload.agent_id,
+                topic=payload.topic,
+                research_context=payload.research_context,
+            ),
+            idempotency_key,
+            db_path=KANBAN_DB,
+            profile_dir=KEYWORD_RESEARCH_PROFILE,
+            workspace_dir=KEYWORD_RESEARCH_WORKSPACE,
+            hermes_root=HERMES_ROOT,
+        )
+    except ControlPlaneError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
 
 def _new_task_id(prefix: str = "hq") -> str:
     return f"{prefix}-{int(time.time())}-{int.from_bytes(os.urandom(2), 'big'):x}"
@@ -2097,7 +2184,7 @@ def get_outputs_by_task(task_id: str):
 
 # ── Consolidated HQ snapshot (used by external tools) ───────────────────
 
-@app.get("/api/hq/snapshot")
+@app.get("/api/hq/legacy-snapshot", include_in_schema=False)
 def get_hq_snapshot():
     """
     Single-call normalized snapshot of the whole HQ state.
@@ -2486,6 +2573,12 @@ def get_hq_snapshot():
         "outputs":             outputs,
         "data_source_health":  data_source_health,
     }
+
+
+@app.get("/api/hq/snapshot")
+def get_canonical_hq_snapshot():
+    """Canonical read-only snapshot consumed by OperationsProvider."""
+    return default_snapshot()
 
 
 

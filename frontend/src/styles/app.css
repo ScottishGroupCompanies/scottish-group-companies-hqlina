@@ -14,6 +14,52 @@
 .app-topbar { grid-area: topbar; }
 .app-sidebar { grid-area: sidebar; overflow-y: auto; }
 .app-content { grid-area: content; overflow: auto; position: relative; }
+.app-view { padding: 20px; }
+.app-view--command { padding: 0; }
+
+.app-topbar {
+  display: flex; align-items: center; gap: 18px; height: var(--topbar-h);
+  padding: 0 20px; background: #fff; border-bottom: 1px solid var(--border);
+}
+.command-trigger { position: relative; flex: 1; max-width: 390px; }
+.command-trigger input { width: 100%; height: 34px; padding: 7px 42px 7px 12px; background: var(--bg-panel); font-size: 12px; }
+.command-trigger::after { content: '⌘ K'; position: absolute; right: 9px; top: 8px; color: var(--text-faint); font: 10px var(--font-mono); pointer-events: none; }
+.command-results { position: absolute; top: 100%; left: 0; right: 0; margin-top: 5px; overflow: hidden; z-index: 30; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+.topbar-status { display: inline-flex; align-items: center; gap: 7px; color: var(--text-muted); font-size: 10px; font-weight: 700; letter-spacing: .06em; }
+.topbar-status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.topbar-status--live { color: var(--ok); }
+.topbar-status--stale, .topbar-status--partial { color: var(--warn); }
+.topbar-status--offline, .topbar-status--unavailable { color: var(--danger); }
+.topbar-refresh { border: 0; background: transparent; color: var(--text-muted); padding: 6px 2px; }
+
+.app-sidebar { display: flex; flex-direction: column; padding: 20px 14px 14px; background: var(--navy); color: #dce6ed; }
+.sidebar-brand { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 8px 18px; font-size: 12px; font-weight: 700; }
+.sidebar-brand small { display: block; margin-top: 2px; color: var(--navy-muted); font-size: 9px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+.sidebar-mark { display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 30px; border: 1px solid #4c5b70; border-radius: 6px; color: #deb9c6; font-size: 10px; letter-spacing: .08em; }
+.sidebar-nav { display: flex; flex-direction: column; gap: 17px; }
+.sidebar-group-label { padding: 0 10px 5px; color: #6f8799; font-size: 9px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+.sidebar-group ul { list-style: none; margin: 0; padding: 0; }
+.sidebar-group button { position: relative; display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: #aebfcb; font-size: 12px; font-weight: 500; text-align: left; }
+.sidebar-group button::before { content: ''; position: absolute; left: -14px; width: 2px; height: 16px; border-radius: 0 2px 2px 0; background: transparent; }
+.sidebar-group button:hover { background: rgba(255,255,255,.045); color: #f1f5f7; }
+.sidebar-group button.is-active { background: rgba(255,255,255,.075); color: #fff; }
+.sidebar-group button.is-active::before { background: #bd8294; }
+.sidebar-badge { min-width: 18px; padding: 1px 5px; border-radius: 999px; background: #743b3f; color: #fff; font-size: 9px; text-align: center; }
+.sidebar-foot { margin-top: auto; padding: 14px 8px 2px; border-top: 1px solid rgba(255,255,255,.08); color: #597185; font-size: 9px; letter-spacing: .08em; text-transform: uppercase; }
+
+@media (max-width: 760px) {
+  .app-shell { grid-template-columns: 1fr; grid-template-rows: var(--topbar-h) auto 1fr; grid-template-areas: "topbar" "sidebar" "content"; }
+  .app-sidebar { display: block; padding: 7px 12px; overflow-x: auto; }
+  .sidebar-brand, .sidebar-group-label, .sidebar-foot { display: none; }
+  .sidebar-nav { flex-direction: row; gap: 4px; width: max-content; }
+  .sidebar-group { display: contents; }
+  .sidebar-group ul { display: flex; gap: 2px; }
+  .sidebar-group button { white-space: nowrap; }
+  .sidebar-group button::before { display: none; }
+  .command-trigger { display: none; }
+  .app-topbar { gap: 12px; padding: 0 14px; }
+  .topbar-status { margin-left: auto; }
+}
 
 /* Card surfaces */
 .card {
