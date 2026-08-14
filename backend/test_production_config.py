@@ -2,6 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import main
 from production_config import (
@@ -12,7 +13,7 @@ from production_config import (
     parse_allowed_origins,
     validate_production_configuration,
 )
-from readiness import readiness_status
+from readiness import _launchd_gateway_supervised, readiness_status
 
 
 PROJECT_URL = "https://project-one.supabase.co"
@@ -123,10 +124,36 @@ class ProductionConfigurationTests(unittest.TestCase):
             self.assertFalse(not_ready)
             self.assertEqual(failed["gateway"], "unavailable")
 
+    def test_launchd_readiness_requires_the_official_running_service(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            agents = home / "Library" / "LaunchAgents"
+            agents.mkdir(parents=True)
+            service = agents / "ai.hermes.gateway.plist"
+            service.write_text(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<plist version="1.0"><dict><key>Label</key>'
+                '<string>ai.hermes.gateway</string></dict></plist>\n'
+            )
+            running = lambda *args, **kwargs: SimpleNamespace(
+                returncode=0, stdout="state = running\npid = 123", stderr="",
+            )
+            stopped = lambda *args, **kwargs: SimpleNamespace(
+                returncode=0, stdout="state = exited", stderr="",
+            )
+            self.assertTrue(_launchd_gateway_supervised(home=home, runner=running))
+            self.assertFalse(_launchd_gateway_supervised(home=home, runner=stopped))
+
     def test_cloudflare_access_authentication_path_is_removed(self):
         source = Path(main.__file__).read_text()
         for forbidden in ("CF_ACCESS_TEAM_DOMAIN", "Cf-Access-Jwt-Assertion", "validate_cf_jwt", "require_cf_auth"):
             self.assertNotIn(forbidden, source)
+
+    def test_launchd_uses_bash_for_the_bash_launcher(self):
+        template = Path(__file__).resolve().parents[1] / "ops" / "macos" / "com.scottishgroupcompanies.hq-control-backend.plist.template"
+        source = template.read_text()
+        self.assertIn("<string>/bin/bash</string>", source)
+        self.assertNotIn("<string>/bin/zsh</string>", source)
 
 
 if __name__ == "__main__":

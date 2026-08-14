@@ -1,8 +1,11 @@
 """Non-sensitive liveness and readiness checks for the control backend."""
 from __future__ import annotations
 
+import os
+import plistlib
 import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 from typing import Callable
 
@@ -10,7 +13,33 @@ from production_config import RuntimePaths, validate_authorized_subjects
 from supabase_auth import SupabaseAuthError, configured_auth
 
 
+def _launchd_gateway_supervised(
+    *,
+    home: Path,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> bool:
+    service_file = home / "Library" / "LaunchAgents" / "ai.hermes.gateway.plist"
+    try:
+        with service_file.open("rb") as stream:
+            label = plistlib.load(stream).get("Label")
+        if label != "ai.hermes.gateway":
+            return False
+        result = runner(
+            ["/bin/launchctl", "print", f"gui/{os.getuid()}/{label}"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+    except (OSError, plistlib.InvalidFileException, subprocess.SubprocessError):
+        return False
+    output = f"{result.stdout}\n{result.stderr}".lower()
+    return result.returncode == 0 and "state = running" in output and "pid =" in output
+
+
 def gateway_supervised(hermes_root: Path) -> bool:
+    if sys.platform == "darwin":
+        return _launchd_gateway_supervised(home=Path.home())
     executable = hermes_root / "venv" / "bin" / "hermes"
     if not executable.is_file():
         return False

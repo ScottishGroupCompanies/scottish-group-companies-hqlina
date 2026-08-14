@@ -6,7 +6,7 @@
   <string>com.scottishgroupcompanies.hq-control-backend</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/zsh</string>
+    <string>/bin/bash</string>
     <string>__REPO_ROOT__/ops/macos/run-control-backend.sh</string>
   </array>
   <key>WorkingDirectory</key>
