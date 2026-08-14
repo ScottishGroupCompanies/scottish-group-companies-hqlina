@@ -12,7 +12,7 @@ function isOk(...vals) {
   return vals.some(v => v !== null && v !== undefined);
 }
 
-export function useHQData() {
+export function useHQData({ enabled = true } = {}) {
   const [agents,     setAgents]     = useState([]);
   const [tasks,      setTasks]      = useState([]);
   const [activity,   setActivity]   = useState([]);
@@ -28,12 +28,15 @@ export function useHQData() {
   const [dbAvailable,setDbAvailable]= useState(true);
   const [apiOnline,  setApiOnline]  = useState(true);
   const [lastPoll,   setLastPoll]   = useState(null);
-  const [isLoading,  setIsLoading]  = useState(true);
+  const [isLoading,  setIsLoading  ] = useState(true);
+  const [freshnessStatus, setFreshnessStatus] = useState('UNAVAILABLE');
+  const [snapshotGeneratedAt, setSnapshotGeneratedAt] = useState(null);
+  const [usageLedger, setUsageLedger] = useState([]);
 
   const timerRef = useRef(null);
 
   const poll = useCallback(async () => {
-    const [a, t, ev, ap, mt, au, co, ai, ch, ot, tbd] = await Promise.all([
+    const [a, t, ev, ap, mt, au, co, ai, ch, ot, tbd, overview, ledger] = await Promise.all([
       Api.agents(),
       Api.tasks({ limit: 200 }),
       Api.activity({ limit: 100 }),
@@ -45,9 +48,16 @@ export function useHQData() {
       Api.cronHealth(),
       Api.outputs({ limit: 50 }),
       Api.tasksByDay(14),
+      Api.overview(),
+      Api.openrouterLedger(500),
     ]);
 
     setApiOnline(isOk(a, t));
+    if (overview) {
+      setFreshnessStatus(overview.freshnessStatus || 'UNAVAILABLE');
+      setSnapshotGeneratedAt(overview.generatedAt || null);
+      setApiOnline(true);
+    }
     if (a?.agents) setAgents(a.agents);
     if (t?.tasks)  {
       setTasks(t.tasks);
@@ -62,6 +72,7 @@ export function useHQData() {
     if (ch)         setCronHealth(ch);
     if (ot?.outputs) setOutputs(ot.outputs);
     if (tbd?.by_day) setTasksByDay(tbd);
+    if (ledger?.rows) setUsageLedger(ledger.rows);
 
     // Real usage data (parsed from agent.log)
     try {
@@ -74,12 +85,13 @@ export function useHQData() {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return undefined;
     poll();
     timerRef.current = setInterval(poll, POLL_MS);
     return () => clearInterval(timerRef.current);
-  }, [poll]);
+  }, [enabled, poll]);
 
-  const refresh = useCallback(() => { poll(); }, [poll]);
+  const refresh = useCallback(() => { if (enabled) poll(); }, [enabled, poll]);
 
   /* Derived values */
   const summary = useMemo(() => {
@@ -93,7 +105,7 @@ export function useHQData() {
 
   return {
     agents, tasks, activity, approvals, metrics, automation, companies,
-    aiTasks, cronHealth, outputs, usage, tasksByDay, dbAvailable, apiOnline,
-    lastPoll, isLoading, refresh, summary,
+    aiTasks, cronHealth, outputs, usage, usageLedger, tasksByDay, dbAvailable, apiOnline,
+    lastPoll, isLoading, refresh, summary, freshnessStatus, snapshotGeneratedAt,
   };
 }

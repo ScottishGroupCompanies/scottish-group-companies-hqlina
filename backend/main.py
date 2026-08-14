@@ -1,125 +1,55 @@
 """
-Scottish Group Companies HQ — Read-Only Backend Adapter v2
-Binds exclusively to 127.0.0.1. Never writes to kanban.db.
+Scottish Group Companies HQ — Backend Adapter v2
+Binds exclusively to 127.0.0.1. Writes are limited to authenticated control boundaries.
 """
 import json, os, re, sqlite3, subprocess, time, urllib.request, urllib.error
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI, HTTPException, Header, Request, Response
-
-# ── CF Access JWT validation (Phase G.4) — full RS256 via PyJWT ──────────────
-# When Cloudflare Access is configured, the backend validates Cf-Access-Jwt-Assertion
-# with full RS256 cryptographic signature verification against CF's public JWKS.
-#
-# To activate, set in the backend environment (never in frontend):
-#   CF_ACCESS_TEAM_DOMAIN=<your-team>.cloudflareaccess.com
-#   CF_ACCESS_AUD=<application audience tag from CF Zero Trust dashboard>
-#
-# Without these vars the backend runs in dev-bypass mode (no JWT required).
-CF_ACCESS_TEAM = os.environ.get("CF_ACCESS_TEAM_DOMAIN", "")
-CF_ACCESS_AUD  = os.environ.get("CF_ACCESS_AUD", "")
-_CF_JWKS_CACHE: dict = {}  # {url: (public_keys_list, fetched_at)}
-
-def _fetch_cf_public_keys(team: str) -> list:
-    """Fetch CF Access RS256 public keys from JWKS endpoint (cached 1h)."""
-    url = f"https://{team}/cdn-cgi/access/certs"
-    cached = _CF_JWKS_CACHE.get(url)
-    if cached and (time.time() - cached[1]) < 3600:
-        return cached[0]
-    try:
-        with urllib.request.urlopen(url, timeout=5) as r:
-            jwks = json.load(r)
-        # Convert JWKS to PyJWT public key objects
-        try:
-            import jwt as _jwt
-            from jwt.algorithms import RSAAlgorithm
-            keys = [
-                RSAAlgorithm.from_jwk(json.dumps(k))
-                for k in jwks.get("keys", [])
-                if k.get("use") == "sig"
-            ]
-        except Exception:
-            keys = []
-        _CF_JWKS_CACHE[url] = (keys, time.time())
-        return keys
-    except Exception:
-        return []
-
-def validate_cf_jwt(cf_jwt: Optional[str]) -> Optional[dict]:
-    """
-    Validate Cf-Access-Jwt-Assertion header.
-
-    Dev mode (CF_ACCESS_TEAM_DOMAIN unset): pass-through — returns {}.
-    Prod mode: full RS256 signature verification via PyJWT + CF JWKS.
-      Validates: signature, issuer, audience, expiration.
-      Rejects: missing JWT, malformed JWT, expired JWT, wrong audience,
-               wrong issuer, invalid signature.
-    Returns decoded claims dict on success, None on rejection.
-    """
-    if not CF_ACCESS_TEAM or not CF_ACCESS_AUD:
-        return {}  # Dev bypass — CF Access not configured
-
-    if not cf_jwt:
-        return None  # CF Access active but JWT absent — reject
-
-    try:
-        import jwt as _jwt
-        public_keys = _fetch_cf_public_keys(CF_ACCESS_TEAM)
-        if not public_keys:
-            # JWKS fetch failed — fail closed (deny access)
-            return None
-
-        last_err = None
-        for pub_key in public_keys:
-            try:
-                payload = _jwt.decode(
-                    cf_jwt,
-                    pub_key,
-                    algorithms=["RS256"],
-                    audience=CF_ACCESS_AUD,
-                    issuer=f"https://{CF_ACCESS_TEAM}",
-                    options={"verify_exp": True, "verify_aud": True, "verify_iss": True},
-                )
-                return payload  # Valid — return claims
-            except _jwt.ExpiredSignatureError:
-                return None   # Expired — reject immediately (no key rotation fallback)
-            except _jwt.InvalidAudienceError:
-                return None   # Wrong audience — reject immediately
-            except _jwt.InvalidIssuerError:
-                return None   # Wrong issuer — reject immediately
-            except _jwt.InvalidSignatureError as e:
-                last_err = e
-                continue      # Try next key (key rotation)
-            except _jwt.DecodeError as e:
-                last_err = e
-                continue
-
-        # No key validated the signature
-        return None
-
-    except Exception:
-        return None  # Fail closed on any unexpected error
-
-def require_cf_auth(cf_access_jwt_assertion: Optional[str] = Header(None)):
-    """FastAPI dependency — validates CF Access JWT when CF Access is configured."""
-    claims = validate_cf_jwt(cf_access_jwt_assertion)
-    if claims is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Authorization required. Please authenticate via Cloudflare Access.",
-            headers={"WWW-Authenticate": 'Bearer realm="CF Access"'},
-        )
-    return claims
+from fastapi import Depends, FastAPI, HTTPException, Header, Request, Response
 
 from fastapi.middleware.cors import CORSMiddleware
+from canonical_snapshot import default_snapshot
+from control_plane import (
+    AGENT_ID as KEYWORD_RESEARCH_AGENT_ID,
+    ControlPlaneError,
+    KeywordResearchRequest,
+    create_keyword_research_task,
+)
+from control_policy import (
+    AUTHORIZED_SUBJECTS_ENV,
+    KEYWORD_RESEARCH_CAPABILITY,
+    ControlAuthorizationError,
+    authorize_control,
+)
+from pydantic import BaseModel, ConfigDict, Field
+from production_config import (
+    CORS_HEADERS,
+    CORS_METHODS,
+    RuntimePaths,
+    cors_origins,
+    validate_production_configuration,
+)
+from readiness import readiness_status
+from supabase_auth import SupabaseAuthError, bearer_token, configured_auth, validate_user_jwt
 
 HOME        = Path.home()
 KANBAN_DB   = HOME / ".hermes" / "kanban.db"
 OFFICE_META = HOME / ".hermes" / "sgc-workspace" / "_office" / "office-metadata.json"
 CRON_JOBS   = HOME / ".hermes" / "cron" / "jobs.json"
 SGC_WS      = HOME / ".hermes" / "sgc-workspace"
+HERMES_ROOT = HOME / ".hermes" / "hermes-agent"
+KEYWORD_RESEARCH_PROFILE = HOME / ".hermes" / "profiles" / KEYWORD_RESEARCH_AGENT_ID
+KEYWORD_RESEARCH_WORKSPACE = SGC_WS / "scottish-stained-glass" / "classes" / "keyword-research"
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
+SUPABASE_PUBLISHABLE_KEY = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
+RUNTIME_PATHS = RuntimePaths(
+    kanban_db=KANBAN_DB,
+    profile_dir=KEYWORD_RESEARCH_PROFILE,
+    workspace_dir=KEYWORD_RESEARCH_WORKSPACE,
+    hermes_root=HERMES_ROOT,
+)
 
 SGC_PROFILES = {
     "sgc-director","ssg-brand-lead","ssg-church-restoration","ssg-classes",
@@ -222,34 +152,45 @@ STATUS_MAP = {
     "completed":"COMPLETED","archived":"ARCHIVED","failed":"FAILED","cancelled":"FAILED",
 }
 
-ALL_AGENT_IDS = SGC_PROFILES | set(PFW_SOCIAL_AGENTS.keys())
-VALID_PRIORITIES = {0: 0, 1: 5, 2: 10, "low": 0, "normal": 5, "high": 10, 0.0: 0, 5.0: 5, 10.0: 10}
-APPROVAL_KINDS = {"none": None, "brand_lead": "brand_lead_review",
-                   "director": "director_review", "owner": "karel_review"}
-
 app = FastAPI(title="SGC HQ API", version="2.1.0", docs_url="/api/docs")
 app.add_middleware(CORSMiddleware,
-    allow_origins=[
-        # Local dev (all active dev ports)
-        "http://localhost:5173", "http://127.0.0.1:5173",
-        "http://localhost:5174", "http://127.0.0.1:5174",
-        "http://localhost:5180", "http://127.0.0.1:5180",
-        "http://localhost:5181", "http://127.0.0.1:5181",
-        # Production deployments (narrowly scoped — no wildcard)
-        "https://sgc-ai-hq.higgsfield.app",
-        "https://sgc-hq.higgsfield.app",
-        # Vercel deployments — canonical HQ frontend (Phase G.3)
-        "https://frontend-peach-five-tpiazl0bjs.vercel.app",
-        "https://frontend-h1l6c4fa9-scottish-group-companies.vercel.app",
-    ],
-    allow_methods=["GET", "POST"],
-    allow_headers=["*"],
+    allow_origins=list(cors_origins()),
+    allow_methods=list(CORS_METHODS),
+    allow_headers=list(CORS_HEADERS),
     allow_credentials=False,
 )
 
-# Local-only auth: a fixed token loaded from ~/.hermes/.env (HQ_LOCAL_TOKEN=...).
+
+@app.on_event("startup")
+def validate_startup_configuration():
+    validate_production_configuration(RUNTIME_PATHS)
+
+
+@app.get("/api/health/live")
+def control_backend_liveness():
+    return {"status": "alive"}
+
+
+@app.get("/api/health/ready")
+def control_backend_readiness(response: Response):
+    ready, checks = readiness_status(
+        RUNTIME_PATHS,
+        supabase_url=SUPABASE_URL,
+        supabase_publishable_key=SUPABASE_PUBLISHABLE_KEY,
+        authorized_subjects=os.environ.get(AUTHORIZED_SUBJECTS_ENV, ""),
+    )
+    if not ready:
+        response.status_code = 503
+    return {"status": "ready" if ready else "unavailable", "checks": checks}
+
+# Local-only auth: a fixed token loaded from the process environment or
+# ~/.hermes/.env (HQ_LOCAL_TOKEN=...). Environment injection supports ephemeral
+# local validation without persisting a credential.
 # If unset, write endpoints refuse to run — frontend sees a clean 401/503.
 def _local_token() -> Optional[str]:
+    environment_token = os.environ.get("HQ_LOCAL_TOKEN", "").strip()
+    if environment_token:
+        return environment_token
     p = HOME / ".hermes" / ".env"
     if not p.exists(): return None
     try:
@@ -274,18 +215,6 @@ def get_db() -> Optional[sqlite3.Connection]:
         conn = sqlite3.connect(f"file:{KANBAN_DB}?mode=ro", uri=True,
                                timeout=3, check_same_thread=False)
         conn.row_factory = sqlite3.Row
-        return conn
-    except sqlite3.OperationalError:
-        return None
-
-def get_rw_db(timeout: float = 5.0) -> Optional[sqlite3.Connection]:
-    """Short-lived write connection for POST endpoints only. Closes after insert."""
-    if not KANBAN_DB.exists(): return None
-    try:
-        conn = sqlite3.connect(str(KANBAN_DB), timeout=timeout, check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA synchronous=NORMAL")
         return conn
     except sqlite3.OperationalError:
         return None
@@ -1102,14 +1031,14 @@ def get_automations():
         "name":"Picture Framing Workshop Daily Blog",
         "main_task":main_task,
         "child_tasks":child_tasks,
-        "source_file": str(draft_path) if source_exists else None,
+        "source_available": bool(source_exists),
         "source_status": source_status,
         "source_published_at": source_published_at,
         "production_url": production_url,
         "production_live": production_live,
         "article_title": article_title,
         "primary_keyword": primary_keyword,
-        "all_published": [{"file": str(f), "title": t} for f, t in published_drafts],
+        "published_count": len(published_drafts),
     }}
 @app.get("/api/automations/all")
 def get_automations_all():
@@ -1130,7 +1059,7 @@ def get_automations_all():
     recent_posts = []
     if log_file.exists():
         lines = [l for l in log_file.read_text().splitlines() if l.startswith("| ")]
-        recent_posts = lines[-10:]  # last 10 entries
+        recent_posts = [{"status": "observed", "updated_at": today} for _ in lines[-10:]]
 
     # Detect real platform status from recent posts log + token health
     # A platform is "active" only if its MOST RECENT entry is a success (not a failure).
@@ -1171,9 +1100,7 @@ def get_automations_all():
 
     social_status = {
         "queue_file_exists": today_queue.exists(),
-        "queue_path": str(today_queue),
         "pm_queue_exists": pm_queue.exists(),
-        "log_path": str(log_file),
         "platforms": {
             "facebook":  {
                 "configured": fb_recent_ok, "color": "#1877f2",
@@ -1204,7 +1131,7 @@ def get_automations_all():
             "configured": telegram_configured,
             "bot": "@pfwks_alerts_bot" if telegram_configured else None,
         },
-        "last_10_posts": recent_posts,
+        "recent_post_count": len(recent_posts),
     }
 
     # Cron list summary — enriched with model/provider/last-run info
@@ -1643,194 +1570,69 @@ def brain_graph(company: Optional[str] = None):
     return {"nodes": nodes, "edges": edges}
 
 
-# ── Write endpoints (local-only, requires HQ_LOCAL_TOKEN) ─────────────────
+# ── Authenticated and explicitly authorized control endpoint ──────────────
 
-def _new_task_id(prefix: str = "hq") -> str:
-    return f"{prefix}-{int(time.time())}-{int.from_bytes(os.urandom(2), 'big'):x}"
+class KeywordResearchAction(BaseModel):
+    """The complete public payload for the single approved Phase 8C.1 action."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    agent_id: str = Field(min_length=1, max_length=64)
+    topic: str = Field(min_length=1, max_length=160)
+    research_context: Optional[str] = Field(default=None, max_length=500)
 
 
-@app.post("/api/tasks")
-def post_task(payload: dict, x_local_token: Optional[str] = Header(None)):
-    """
-    Create a real task in kanban.db and emit a `created` task_event.
-
-    Auth: X-Local-Token header must match HQ_LOCAL_TOKEN in ~/.hermes/.env.
-    Bind: 127.0.0.1 only (set at process start).
-    Write strategy: short-lived `mode=rw` connection, BEGIN IMMEDIATE,
-    INSERT into tasks, INSERT task_event(kind='created'), COMMIT, close.
-    """
-    _require_local(x_local_token)
-
-    agent_id = (payload.get("agent_id") or "").strip()
-    if agent_id not in ALL_AGENT_IDS:
-        raise HTTPException(400, f"Unknown agent_id: {agent_id!r}")
-    title = (payload.get("title") or "").strip()
-    if not title:
-        raise HTTPException(400, "title is required")
-    company = (payload.get("company") or "").strip()
-    priority_in = payload.get("priority", 5)
-    if isinstance(priority_in, str):
-        priority = VALID_PRIORITIES.get(priority_in.lower(), 5)
-    else:
-        priority = int(priority_in) if priority_in is not None else 5
-    priority = max(0, min(10, priority))
-    approval_required = bool(payload.get("approval_required", False))
-    approval_kind = (payload.get("approval_level") or "none")
-    block_kind = APPROVAL_KINDS.get(approval_kind) if approval_required else None
-    instructions = (payload.get("instructions") or "").strip()
-    output_destination = (payload.get("output_destination") or "").strip() or None
-    publish_destination = (payload.get("publish_destination") or "").strip() or None
-    task_type = (payload.get("task_type") or "general").strip().lower()
-    related_urls = payload.get("related_urls") or []
-    if not isinstance(related_urls, list):
-        related_urls = []
-    due_at = payload.get("due_at")
-    model = (payload.get("model") or "").strip() or None
-    files_ctx = (payload.get("files") or "").strip() or None
-
-    VALID_TASK_TYPES = {
-        "research", "blog_writing", "social_post", "image_generation",
-        "video_production", "website_update", "seo", "qa_review",
-        "publish", "general",
-    }
-    if task_type not in VALID_TASK_TYPES:
-        raise HTTPException(400, f"Invalid task_type: {task_type!r}. Allowed: {sorted(VALID_TASK_TYPES)}")
-
-    body_parts = []
-    if task_type and task_type != "general":
-        body_parts.append(f"## Task type\n{task_type}")
-    if instructions: body_parts.append("## Instructions\n" + instructions)
-    if output_destination: body_parts.append(f"## Output destination\n{output_destination}")
-    if publish_destination: body_parts.append(f"## Publish destination\n{publish_destination}")
-    if related_urls: body_parts.append("## Related URLs\n" + "\n".join(f"- {u}" for u in related_urls))
-    if model: body_parts.append(f"## Preferred model\n{model}")
-    if files_ctx: body_parts.append("## Related context\n" + files_ctx)
-    if due_at: body_parts.append(f"## Due\n{due_at}")
-    body = "\n\n".join(body_parts) or None
-
-    task_id = _new_task_id("hq")
-    created_at = int(time.time())
-    started_at = int(time.time()) if block_kind is None else None
-
-    conn = get_rw_db(timeout=5.0)
-    if conn is None:
-        raise HTTPException(503, "Database unavailable")
+def require_control_auth(
+    authorization: Optional[str] = Header(None),
+    x_local_token: Optional[str] = Header(None),
+):
+    """Require Supabase user auth when configured, otherwise local-only auth."""
     try:
-        conn.execute("BEGIN IMMEDIATE")
-        conn.execute(
-            "INSERT INTO tasks (id,title,body,assignee,status,priority,created_by,"
-            "created_at,started_at,workspace_kind,workspace_path,claim_lock,claim_expires,"
-            "tenant,result,idempotency_key,consecutive_failures,worker_pid,"
-            "max_runtime_seconds,last_heartbeat_at,current_run_id,workflow_template_id,"
-            "current_step_key,skills,max_retries,branch_name,model_override,session_id,"
-            "project_id,goal_mode,goal_max_turns,block_kind,block_recurrences) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                task_id, title, body, agent_id,
-                "todo" if block_kind is None else "blocked",
-                priority,
-                "hq-dashboard",
-                created_at, started_at,
-                "scratch", None, None, None,
-                None, None, None, 0, None,
-                None, None, None, None,
-                None, None, None, None, None, None, None,
-                0, None, block_kind, 0,
+        config = configured_auth(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+        if config is not None:
+            return validate_user_jwt(bearer_token(authorization), config)
+        _require_local(x_local_token)
+        return {"mode": "local"}
+    except SupabaseAuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
+
+
+def require_keyword_research_authorization(
+    claims: dict = Depends(require_control_auth),
+):
+    """Authorize the sole declared read-only HQ execution capability."""
+    try:
+        return authorize_control(
+            claims,
+            KEYWORD_RESEARCH_CAPABILITY,
+            authorized_subjects=os.environ.get(AUTHORIZED_SUBJECTS_ENV, ""),
+        )
+    except ControlAuthorizationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
+
+
+@app.post("/api/control/keyword-research")
+def request_keyword_research(
+    payload: KeywordResearchAction,
+    idempotency_key: str = Header(..., alias="Idempotency-Key"),
+    _policy=Depends(require_keyword_research_authorization),
+):
+    """Create one authorized read-only Hermes keyword-research task; never dispatch it."""
+    try:
+        return create_keyword_research_task(
+            KeywordResearchRequest(
+                agent_id=payload.agent_id,
+                topic=payload.topic,
+                research_context=payload.research_context,
             ),
+            idempotency_key,
+            db_path=KANBAN_DB,
+            profile_dir=KEYWORD_RESEARCH_PROFILE,
+            workspace_dir=KEYWORD_RESEARCH_WORKSPACE,
+            hermes_root=HERMES_ROOT,
         )
-        event_payload = json.dumps({
-            "assignee": agent_id,
-            "status":    "todo" if block_kind is None else "blocked",
-            "title":     title,
-            "source":    "hq-dashboard",
-            "approval_required": approval_required,
-            "company":   company or None,
-            "model":     model,
-            "task_type": task_type,
-            "output_destination": output_destination,
-            "publish_destination": publish_destination,
-            "related_urls": related_urls,
-        })
-        conn.execute(
-            "INSERT INTO task_events (task_id,kind,payload,created_at) VALUES (?,?,?,?)",
-            (task_id, "created", event_payload, created_at),
-        )
-        conn.commit()
-        return {
-            "ok": True,
-            "task_id": task_id,
-            "status":  "todo" if block_kind is None else "blocked",
-            "created_at": created_at,
-            "assignee": agent_id,
-            "approval_required": approval_required,
-            "block_kind": block_kind,
-        }
-    except sqlite3.OperationalError as e:
-        conn.rollback()
-        msg = str(e).lower()
-        if "locked" in msg or "busy" in msg:
-            raise HTTPException(503, f"Database is busy (dispatcher may be writing). Try again. ({e})")
-        raise HTTPException(500, f"Database error: {e}")
-    except Exception as e:
-        conn.rollback()
-        raise HTTPException(500, f"Task creation failed: {e}")
-    finally:
-        conn.close()
-
-
-@app.post("/api/agents/{profile_id}/{action}")
-def post_agent_action(profile_id: str, action: str, payload: Optional[dict] = None,
-                       x_local_token: Optional[str] = Header(None)):
-    """
-    Record a `command` task_event against the agent's most recent active task.
-    Does NOT mutate dispatcher state — the dispatcher reads command events
-    from the events log and reacts. Frontend shows success only after this
-    endpoint returns ok=true.
-    """
-    _require_local(x_local_token)
-    if profile_id not in ALL_AGENT_IDS:
-        raise HTTPException(400, f"Unknown agent: {profile_id!r}")
-    valid_actions = {"pause", "resume", "cancel", "retry", "send_to_approval", "approve", "reject", "request_status"}
-    if action not in valid_actions:
-        raise HTTPException(400, f"Unknown action: {action!r}")
-
-    now = int(time.time())
-    conn = get_rw_db(timeout=5.0)
-    if conn is None:
-        raise HTTPException(503, "Database unavailable")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        target = conn.execute(
-            "SELECT id FROM tasks WHERE assignee=? "
-            "AND status IN ('running','blocked','todo') "
-            "ORDER BY created_at DESC LIMIT 1",
-            (profile_id,)).fetchone()
-        if not target:
-            conn.rollback()
-            return {"ok": False, "reason": "no_active_task", "detail": f"No running/blocked/todo task for {profile_id}"}
-        task_id = target["id"]
-        event_payload = json.dumps({
-            "command": action, "author": "hq-dashboard",
-            "feedback": (payload or {}).get("feedback"),
-        })
-        conn.execute(
-            "INSERT INTO task_events (task_id,kind,payload,created_at) VALUES (?,?,?,?)",
-            (task_id, "command", event_payload, now),
-        )
-        conn.commit()
-        return {
-            "ok": True, "action": action, "task_id": task_id,
-            "queued_at": now, "detail": "Dispatcher will pick up the command event.",
-        }
-    except sqlite3.OperationalError as e:
-        conn.rollback()
-        msg = str(e).lower()
-        if "locked" in msg or "busy" in msg:
-            raise HTTPException(503, f"Database busy. Try again. ({e})")
-        raise HTTPException(500, f"Database error: {e}")
-    finally:
-        conn.close()
-
+    except ControlPlaneError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
 
 # ── Outputs / Deliverables (read-only scan of real directories) ───────────
 
@@ -2099,7 +1901,7 @@ def get_outputs_by_task(task_id: str):
 
 # ── Consolidated HQ snapshot (used by external tools) ───────────────────
 
-@app.get("/api/hq/snapshot")
+@app.get("/api/hq/legacy-snapshot", include_in_schema=False)
 def get_hq_snapshot():
     """
     Single-call normalized snapshot of the whole HQ state.
@@ -2490,6 +2292,12 @@ def get_hq_snapshot():
     }
 
 
+@app.get("/api/hq/snapshot")
+def get_canonical_hq_snapshot():
+    """Canonical read-only snapshot consumed by OperationsProvider."""
+    return default_snapshot()
+
+
 
 # ── Real usage data (parsed from agent.log) ────────────────────────────
 
@@ -2565,7 +2373,6 @@ def get_usage_real(days: int = 7):
 
     return {
         "available": True,
-        "log_path": str(log),
         "last_call_seen": last_call,
         "window_days": days,
         "by_model": sorted([
@@ -3310,110 +3117,6 @@ def get_ssg_blog_pipeline_workflow(workflow_id: str):
     return state
 
 
-@app.post("/api/ssg-blog-pipeline/workflows/{workflow_id}/approve")
-def approve_ssg_blog_workflow(workflow_id: str, authorization: Optional[str] = Header(None)):
-    """Approve a workflow — advances it from 'Waiting for approval' to 'Approved'."""
-    token = os.environ.get("HQ_LOCAL_TOKEN", "")
-    if authorization != f"Bearer {token}":
-        raise HTTPException(status_code=403, detail="Unauthorized")
-    wf_dir = SSG_BLOG_WORKFLOWS / workflow_id
-    state_file = wf_dir / "workflow-state.json"
-    if not state_file.exists():
-        raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
-    try:
-        state = json.loads(state_file.read_text())
-        if state.get("current_stage") != "Waiting for approval":
-            raise HTTPException(status_code=400, detail=f"Workflow is in stage '{state.get('current_stage')}', not 'Waiting for approval'")
-        state["current_stage"] = "Approved"
-        state["approval_status"] = "APPROVED"
-        state["schedule"]["approved_at"] = datetime.now(timezone.utc).isoformat()
-        state["updated_at"] = datetime.now(timezone.utc).isoformat()
-        state["stages_completed"].append({
-            "stage": "Approved",
-            "completed_at": state["updated_at"],
-            "agent": "human (HQ approval)",
-        })
-        state_file.write_text(json.dumps(state, indent=2))
-        return {"status": "approved", "workflow_id": workflow_id, "next_stage": "Ready to publish"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/api/ssg-blog-pipeline/workflows/{workflow_id}/reject")
-def reject_ssg_blog_workflow(workflow_id: str, authorization: Optional[str] = Header(None)):
-    """Reject a workflow with feedback — returns it to the previous agent."""
-    token = os.environ.get("HQ_LOCAL_TOKEN", "")
-    if authorization != f"Bearer {token}":
-        raise HTTPException(status_code=403, detail="Unauthorized")
-    wf_dir = SSG_BLOG_WORKFLOWS / workflow_id
-    state_file = wf_dir / "workflow-state.json"
-    if not state_file.exists():
-        raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
-    try:
-        state = json.loads(state_file.read_text())
-        state["current_stage"] = "Failed"
-        state["approval_status"] = "REJECTED"
-        state["updated_at"] = datetime.now(timezone.utc).isoformat()
-        state_file.write_text(json.dumps(state, indent=2))
-        return {"status": "rejected", "workflow_id": workflow_id}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/api/ssg-blog-pipeline/workflows/{workflow_id}/mark-published")
-def mark_ssg_blog_workflow_published(workflow_id: str, authorization: Optional[str] = Header(None)):
-    """Mark a workflow as manually published after Lovable deploy is confirmed.
-    Requires: live_url in request body (or query param).
-    Sets stage → Published, records publication timestamp and live URL.
-    """
-    token = os.environ.get("HQ_LOCAL_TOKEN", "")
-    if authorization != f"Bearer {token}":
-        raise HTTPException(status_code=403, detail="Unauthorized")
-    wf_dir = SSG_BLOG_WORKFLOWS / workflow_id
-    state_file = wf_dir / "workflow-state.json"
-    if not state_file.exists():
-        raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
-    try:
-        state = json.loads(state_file.read_text())
-        now = datetime.now(timezone.utc).isoformat()
-        state["current_stage"] = "Published"
-        state["schedule"]["published_at"] = now
-        state["updated_at"] = now
-        state["stages_completed"].append({
-            "stage": "Published",
-            "completed_at": now,
-            "agent": "human (manual Lovable publish confirmed)"
-        })
-        state_file.write_text(json.dumps(state, indent=2))
-
-        # Update pipeline-config consecutive_successes counter
-        cfg_file = SSG_BLOG_DIR / "pipeline-config.json"
-        if cfg_file.exists():
-            try:
-                cfg = json.loads(cfg_file.read_text())
-                cfg["consecutive_successes"] = cfg.get("consecutive_successes", 0) + 1
-                cfg["updated_at"] = now
-                cfg_file.write_text(json.dumps(cfg, indent=2))
-            except Exception:
-                pass  # non-fatal
-
-        return {
-            "status": "published",
-            "workflow_id": workflow_id,
-            "published_at": now,
-            "consecutive_successes": json.loads(cfg_file.read_text()).get("consecutive_successes", 1) if cfg_file.exists() else 1,
-            "auto_publish_eligible_after": 5,
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
 @app.get("/api/ssg-blog-pipeline/ready-for-publish")
 def get_ssg_blog_ready_for_publish():
     """Return the publication package for the current workflow if it is Ready for manual publish.
@@ -3471,8 +3174,7 @@ def get_ssg_blog_ready_for_publish():
             "2. Lovable will show the new commits from the external push\n"
             "3. Click Publish / Deploy to production\n"
             "4. Wait 1–3 minutes for the Cloudflare Workers build to complete\n"
-            "5. Verify: https://classes.scottishstainedglass.com/blog/" + state.get('article_id', '') + "\n"
-            "6. Call POST /api/ssg-blog-pipeline/workflows/" + wf_id + "/mark-published to record completion"
+            "5. Verify: https://classes.scottishstainedglass.com/blog/" + state.get('article_id', '')
         ),
         "actions": [
             "Open Draft",
@@ -3481,7 +3183,6 @@ def get_ssg_blog_ready_for_publish():
             "View SEO Report",
             "View Editorial QA",
             "View Full Report",
-            "Mark as Published Manually",
         ],
     }
 

@@ -15,13 +15,30 @@ Live operations dashboard for Scottish Group Companies AI agents, workflows, and
 - **Frontend**: Vite + React (deployed from `frontend/`)
 - **API**: Vercel Functions (deployed from `api/`)
 - **Deployment**: GitHub → Vercel (automatic)
-- **Data**: Static configuration snapshots
+- **Data**: Sanitized canonical operations snapshots plus retained read-only compatibility APIs
+- **Operations reads**: canonical snapshot → canonical `OperationsProvider`
+- **Browser control**: Supabase Auth → server authorization and `control_policy` → Hermes Kanban → runtime telemetry → canonical `OperationsProvider`
+
+Production browser control uses a dedicated HTTPS origin configured with `VITE_CONTROL_API_BASE_URL`; canonical/read APIs remain on the Vercel origin. Backend CORS accepts only explicitly configured frontend origins. See [PRODUCTION-OPERATIONS-RUNBOOK.md](PRODUCTION-OPERATIONS-RUNBOOK.md) and the sanitized templates under `ops/production/`.
+
+The sole browser-executable control is read-only keyword research for `ssg-classes-keyword-research`. Publishing, email, messaging, deployment, and external-write capabilities are not available through the HQ control plane.
+
+### Post-Phase 9 boundaries
+
+- `/api/hq/snapshot` and the canonical `OperationsProvider` are the authoritative operations-state path.
+- `POST /api/control/keyword-research` is the only browser-executable mutable HQ route and creates work through Hermes Kanban; HQ does not invoke models or providers directly.
+- `/api/internal/ingest-snapshot` is a separate machine-to-machine telemetry boundary: it requires an HMAC signature, replay protection, schema validation, and sanitized payloads before snapshot storage. The superseded `/api/hermes/snapshot` bearer-token ingestion route has been removed.
+- SSG/PFW pipeline endpoints retained in this repository are read-only compatibility views. Legacy SSG approve, reject, and mark-published routes have been removed.
+- The older scene, simulator, Visual HQ, and compatibility presentation clusters remain in source pending a separately validated migration; they are not a second control architecture.
+- Non-Agent-World compatibility views still use `useHQData`. Consolidating those reads is deferred until their consumers can move to the canonical snapshot without behavior loss.
 
 ## Endpoints
 
 | Endpoint | Description |
 |----------|-------------|
 | `/api/health` | API health check |
+| `/api/hq/snapshot` | Canonical live operations snapshot |
+| `/api/control/keyword-research` | Authorized, read-only keyword-research task creation |
 | `/api/agents` | List all agents |
 | `/api/pipeline-teams/pfw-content-publishing` | PFW content team configuration |
 | `/api/automations/v2/health` | Cron health status |
@@ -63,14 +80,11 @@ Live metrics require cloud storage integration:
 - Higgsfield credits API
 - Hermes cron run history
 
-## Environment Variables
+## Environment variables
 
-No secrets required for basic operation. All configuration is static.
+Sanitized, value-free templates for the frontend, control backend, and snapshot boundary are under `ops/production/`. Production secrets and operator identifiers remain in protected machine/platform configuration and must never be committed.
 
-For live data integration (future):
-- `OPENROUTER_API_KEY` (read-only ledger access)
-- `HIGGSFIELD_API_KEY` (credits API)
-- `DATABASE_URL` (run history storage)
+Tracked environment files may contain only intentional public configuration or empty placeholders. Service-role/provider keys, HMAC secrets, operator UUIDs, OIDC tokens, database passwords, and other credentials belong exclusively in protected deployment or machine environment stores.
 
 ## Development
 
@@ -82,7 +96,10 @@ cd frontend && npm install && npm run dev
 vercel dev
 ```
 
+### Hermes runtime supervision
+
+Production Hermes execution requires the normal continuously running gateway/dispatcher supervision so configured task timeouts are enforced. A manual single-dispatch validation is not an equivalent supervisor and can allow a worker to continue beyond its configured 300-second task timeout.
+
 ## License
 
 Proprietary — Scottish Group Companies
-

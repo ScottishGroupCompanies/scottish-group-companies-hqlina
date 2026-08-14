@@ -8,6 +8,7 @@
 // API base resolution — same as hqDataSource.js
 const CONFIGURED_BASE = import.meta.env.VITE_API_BASE_URL || '';
 export const API_BASE = CONFIGURED_BASE.replace(/\/$/, '');
+export const API_ROOT = API_BASE.endsWith('/api') ? API_BASE : `${API_BASE}/api`;
 
 /**
  * Fetch wrapper that automatically prepends API_BASE.
@@ -21,7 +22,7 @@ export const API_BASE = CONFIGURED_BASE.replace(/\/$/, '');
  * @returns {Promise<Response>}
  */
 export function apiFetch(path, options = {}) {
-  const url = `${API_BASE}${path}`;
+  const url = `${API_ROOT}${path}`;
   return fetch(url, options);
 }
 

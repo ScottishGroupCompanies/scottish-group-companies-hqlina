@@ -1,40 +1,15 @@
-import { useState } from 'react';
 import AgentAvatar from './AgentAvatar.jsx';
 import StatusBadge from './StatusBadge.jsx';
 import CostDisplay from './CostDisplay.jsx';
 import ModelBadge from './ModelBadge.jsx';
 import { relTime } from '../lib/format.js';
-import { performAgentAction } from '../lib/api.js';
-import AssignTaskDialog from '../visual/AssignTaskDialog.jsx';
-import ConfirmationDialog from './ConfirmationDialog.jsx';
 
 /**
  * Right-side agent inspector drawer.
- * Wires to real FastAPI POST endpoints. Buttons show honest failure
- * messages from the backend (e.g. no active task for pause/retry).
+ * Read-only presentation sourced from canonical and compatibility data.
  */
-export default function AgentInspector({ agent, onClose, recentTasks = [], cronJobs = [], approvals = [], agents = [] }) {
-  const [assignOpen, setAssignOpen] = useState(false);
-  const [actionResult, setActionResult] = useState(null);   // {ok, action, reason?}
-  const [confirm, setConfirm] = useState(null);              // {action, label, danger}
-
+export default function AgentInspector({ agent, onClose, recentTasks = [], cronJobs = [], approvals = [] }) {
   if (!agent) return null;
-
-  async function runAction(action, { danger = false, label } = {}) {
-    if (danger) {
-      setConfirm({ action, label, danger });
-      return;
-    }
-    const r = await performAgentAction(agent.profile_id, action);
-    setActionResult(r);
-  }
-
-  async function confirmed() {
-    if (!confirm) return;
-    const r = await performAgentAction(agent.profile_id, confirm.action);
-    setActionResult(r);
-    setConfirm(null);
-  }
 
   return (
     <aside className="inspector" style={{
@@ -104,7 +79,11 @@ export default function AgentInspector({ agent, onClose, recentTasks = [], cronJ
         </Section>
 
         <Section title="Cost">
-          <CostDisplay unavailable note="No usage data from current provider logs" />
+          <Row label="Current run cost" value="Unavailable" />
+          <Row label="Ledger requests" value={agent.usage?.requests ?? 'Unavailable'} />
+          <Row label="Attributed cost" value={agent.usage?.cost == null ? 'Unavailable' : `$${agent.usage.cost.toFixed(4)}`} />
+          <Row label="Attributed tokens" value={agent.usage?.tokens == null ? 'Unavailable' : agent.usage.tokens.toLocaleString()} />
+          <CostDisplay unavailable note="Provider cost is only shown when attributable in the ledger" />
         </Section>
 
         {cronJobs.length > 0 && (
@@ -151,71 +130,6 @@ export default function AgentInspector({ agent, onClose, recentTasks = [], cronJ
         )}
       </div>
 
-      {/* Footer — real actions */}
-      <div style={{
-        borderTop: '1px solid var(--border)',
-        padding: 'var(--sp-4) var(--sp-5)',
-        background: 'var(--bg-subtle)',
-      }}>
-        {actionResult && !actionResult.ok && (
-          <div style={{
-            marginBottom: 8, padding: '8px 10px',
-            background: 'var(--danger-soft)', color: 'var(--danger)',
-            border: '1px solid rgba(239,68,68,.3)', borderRadius: 8,
-            fontSize: 'var(--fs-xs)',
-          }}>
-            {actionResult.action ? `${actionResult.action} failed: ` : ''}{actionResult.reason}
-          </div>
-        )}
-        {actionResult && actionResult.ok && (
-          <div style={{
-            marginBottom: 8, padding: '8px 10px',
-            background: 'var(--ok-soft)', color: 'var(--ok)',
-            border: '1px solid rgba(16,185,129,.3)', borderRadius: 8,
-            fontSize: 'var(--fs-xs)',
-          }}>
-            ✓ {actionResult.action} queued — {actionResult.detail || 'recorded in kanban.db'}
-          </div>
-        )}
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" onClick={() => setAssignOpen(true)}
-            style={{ background: 'var(--accent)', color: '#fff', borderColor: 'var(--accent)', fontWeight: 700 }}>
-            + Assign Task
-          </button>
-          <button type="button" onClick={() => runAction('pause')}>Pause</button>
-          <button type="button" onClick={() => runAction('resume')}>Resume</button>
-          <button type="button" onClick={() => runAction('retry')}>Retry</button>
-          <button type="button" onClick={() => runAction('send_to_approval', { label: 'Send to approval' })}>
-            Send to approval
-          </button>
-          <button type="button" onClick={() => runAction('cancel', { danger: true, label: 'Cancel task' })}
-            style={{ color: 'var(--danger)' }}>
-            Cancel
-          </button>
-        </div>
-      </div>
-
-      {assignOpen && (
-        <AssignTaskDialog
-          initialAgent={agent.profile_id}
-          agents={agents}
-          onClose={() => setAssignOpen(false)}
-          onCreated={(task) => {
-            setAssignOpen(false);
-            setActionResult({ ok: true, action: 'create_task', detail: `task ${task.task_id} created` });
-          }}
-        />
-      )}
-
-      <ConfirmationDialog
-        open={!!confirm}
-        title={confirm ? `${confirm.label}?` : ''}
-        body={`This will issue a ${confirm?.action} command to the dispatcher for ${agent.display_name}.`}
-        confirmLabel={confirm?.label || 'Confirm'}
-        danger={!!confirm?.danger}
-        onConfirm={confirmed}
-        onCancel={() => setConfirm(null)}
-      />
     </aside>
   );
 }

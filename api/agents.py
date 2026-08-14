@@ -1,47 +1,16 @@
-"""
-Vercel Function: /api/agents
-Returns list of all SGC agents including PFW.
-"""
 from http.server import BaseHTTPRequestHandler
 import json
-import sys
 from pathlib import Path
+import sys
 
-api_dir = Path(__file__).parent
-sys.path.insert(0, str(api_dir))
-
-from _pfwks_config import PFW_CONFIG
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _snapshot_views import current, items, metadata, legacy_agent
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200)
-        self.send_header('Content-type', 'application/json')
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.end_headers()
-        
-        # Build agents from PFW_CONFIG as array
-        agents_list = []
-        
-        for worker in PFW_CONFIG["workers"]:
-            agents_list.append({
-                "profile_id": worker["id"],
-                "display_name": worker["display_name"],
-                "role": worker["display_name"],
-                "brand": "Picture Framing Workshop",
-                "division": None,
-                "color": worker["color"],
-                "current_status": worker.get("status_override", "IDLE").upper(),
-                "current_task_title": worker["responsibility"],
-                "provider": "openrouter" if "OpenRouter" in worker["model"] else "higgsfield",
-                "model": worker["model"],
-                "_is_primary": False
-            })
-        
-        response = {
-            "agents": agents_list,
-            "total": len(agents_list),
-            "data_source": "static-configuration"
-        }
-        
-        self.wfile.write(json.dumps(response, indent=2).encode())
-        return
+        env = current()
+        body = {"agents": [legacy_agent(a) for a in items("agents")], "total": len(items("agents")), **metadata(env)}
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(json.dumps(body, separators=(",", ":")).encode())
+    def do_POST(self): self.send_response(405); self.end_headers()
+
+handler = handler

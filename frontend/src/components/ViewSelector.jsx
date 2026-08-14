@@ -6,7 +6,7 @@ const VIEWS = [
 ];
 
 export default function ViewSelector({ value, onChange, includeDashboard = true }) {
-  const opts = includeDashboard ? VIEWS : VIEWS.filter(v => v.id !== 'dashboard');
+  const opts = VIEWS.filter(view => view.id !== 'spatial' && (includeDashboard || view.id !== 'dashboard'));
   return (
     <div style={{
       display: 'inline-flex', gap: 2, padding: 3,

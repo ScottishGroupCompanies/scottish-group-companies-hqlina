@@ -1,38 +1,47 @@
-/* Design tokens — light, glass, premium SaaS feel */
+/* SGC Agent Operations OS visual system */
 :root {
   /* Surfaces */
-  --bg:               #f5f7fb;
-  --bg-elevated:      #ffffff;
-  --bg-panel:         rgba(255, 255, 255, 0.72);
-  --bg-panel-solid:   #ffffff;
-  --bg-subtle:        #f0f3f9;
-  --bg-hover:         #eef2f9;
+  --bg:               #f7f5f7;
+  --bg-elevated:      #fffefe;
+  --bg-panel:         #faf8fa;
+  --bg-panel-solid:   #fffefe;
+  --bg-subtle:        #f2eef2;
+  --bg-hover:         #ece7ec;
+  --navy:             #0c2438;
+  --navy-raised:      #132f45;
+  --navy-muted:       #7890a3;
 
   /* Text */
-  --text:             #0f172a;
-  --text-muted:       #64748b;
-  --text-faint:       #94a3b8;
+  --text:             #152d3e;
+  --text-muted:       #607382;
+  --text-faint:       #8d9ba6;
   --text-on-accent:   #ffffff;
 
   /* Borders + lines */
-  --border:           #e3e8f1;
-  --border-strong:    #cbd5e1;
+  --border:           #e2dde2;
+  --border-strong:    #c9c0c8;
 
   /* Accents */
-  --accent:           #4f46e5;
-  --accent-hover:     #4338ca;
-  --accent-soft:      #eef2ff;
-  --accent-text:      #4338ca;
+  --accent:           #8f637d;
+  --accent-hover:     #744e66;
+  --accent-soft:      #f1e7ed;
+  --accent-text:      #744e66;
+  --rose:             #b47b87;
+  --rose-soft:        #f4e9ec;
+  --mauve:            #8f7189;
+  --mauve-soft:       #eee8ef;
+  --plum:             #695064;
+  --lavender:         #d9d1df;
 
   /* Status colors (semantic) */
-  --ok:               #10b981;
-  --ok-soft:          #d1fae5;
-  --warn:             #f59e0b;
-  --warn-soft:        #fef3c7;
-  --danger:           #ef4444;
-  --danger-soft:      #fee2e2;
-  --info:             #3b82f6;
-  --info-soft:        #dbeafe;
+  --ok:               #287858;
+  --ok-soft:          #e3f1eb;
+  --warn:             #8d6074;
+  --warn-soft:        #f3e8ed;
+  --danger:           #a64040;
+  --danger-soft:      #f7e7e7;
+  --info:             #356f9b;
+  --info-soft:        #e3edf5;
   --neutral:          #64748b;
   --neutral-soft:     #f1f5f9;
 
@@ -42,14 +51,14 @@
   --glass-shadow:     0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.06);
 
   /* Shadows */
-  --shadow-sm:        0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md:        0 2px 8px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-lg:        0 12px 32px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
+  --shadow-sm:        0 1px 3px rgba(66, 43, 61, 0.055);
+  --shadow-md:        0 8px 24px rgba(66, 43, 61, 0.07), 0 1px 3px rgba(15, 23, 42, 0.035);
+  --shadow-lg:        0 18px 42px rgba(66, 43, 61, 0.09), 0 2px 8px rgba(15, 23, 42, 0.035);
   --shadow-xl:        0 24px 60px rgba(15, 23, 42, 0.12), 0 4px 16px rgba(15, 23, 42, 0.06);
 
   /* Typography */
-  --font-sans:        'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-display:     'Space Grotesk', 'Inter', sans-serif;
+  --font-sans:        'Avenir Next', Avenir, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --font-display:     'Avenir Next', Avenir, 'Segoe UI', Helvetica, Arial, sans-serif;
   --font-mono:        ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   --fs-xs:  11px;
@@ -66,13 +75,13 @@
   --sp-12: 48px; --sp-16: 64px;
 
   --radius-sm:  6px;
-  --radius:     10px;
-  --radius-lg:  14px;
-  --radius-xl:  20px;
+  --radius:     12px;
+  --radius-lg:  12px;
+  --radius-xl:  12px;
 
   /* Layout */
-  --topbar-h:  60px;
-  --sidebar-w: 232px;
+  --topbar-h:  56px;
+  --sidebar-w: 208px;
   --inspector-w: 380px;
 
   color-scheme: light;
